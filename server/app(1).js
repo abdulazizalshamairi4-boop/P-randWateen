@@ -1,0 +1,154 @@
+import express from 'express';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import fs from 'node:fs';
+import path from 'node:path';
+import { env } from './config/env.js';
+import { getDb, initSchema } from './db/connection.js';
+import { errorHandler, notFound } from './middleware/errors.js';
+import {
+  checkOrigin,
+  publicReadLimiter,
+  requireHttps,
+} from './middleware/security.js';
+import publicRoutes from './routes/public.routes.js';
+import authRoutes from './routes/auth.routes.js';
+import accountRoutes from './routes/account.routes.js';
+import adminRoutes from './routes/admin.routes.js';
+
+export function createApp() {
+  initSchema();
+  fs.mkdirSync(env.uploadsDir, { recursive: true });
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:', 'blob:'],
+          fontSrc: ["'self'"],
+          connectSrc: ["'self'"],
+          mediaSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+          frameSrc: ["'none'"],
+          manifestSrc: ["'self'"],
+          upgradeInsecureRequests: env.isProd ? [] : null,
+        },
+      },
+      crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: 'same-origin' },
+      hsts: env.isProd ? { maxAge: 15552000, includeSubDomains: true } : false,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    }),
+  );
+
+  // Plain health check for the hosting platform (no HTTPS redirect).
+  app.get('/api/health', (req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.use(requireHttps);
+
+  // Uploaded images (processed and re-encoded by sharp)
+  app.use(
+    '/uploads',
+    express.static(env.uploadsDir, {
+      index: false,
+      dotfiles: 'deny',
+      maxAge: '30d',
+      immutable: true,
+      fallthrough: true,
+    }),
+  );
+
+  // API body parser (small limit) + sessions + cookies
+  app.use('/api', express.json({ limit: '64kb' }));
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+
+  app.use(cookieParser());
+
+  app.use('/api', checkOrigin);
+  app.use('/api', publicReadLimiter);
+  app.use('/api', publicRoutes);
+  app.use('/api/auth', authRoutes);
+  app.use('/api/account', accountRoutes);
+  app.use('/api/admin', adminRoutes);
+
+  // ---- Admin pages ----
+  // The dashboard shell has no data of its own: every admin API verifies the
+  // bearer token. The page is always served and the client checks the session
+  // before rendering. This avoids a redirect loop when cookies are blocked
+  // (for example inside an embedded preview) but localStorage still works.
+  app.get(['/admin', '/admin/'], (req, res) => {
+    res.redirect(302, '/admin/dashboard.html');
+  });
+  app.get('/admin/dashboard.html', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.sendFile(path.join(env.adminDir, 'dashboard.html'));
+  });
+  // One login page serves customers and admins.
+  app.get('/admin/login.html', (req, res) => {
+    res.redirect(302, '/login.html?next=%2Fadmin%2Fdashboard.html');
+  });
+  app.get('/register.html', (req, res) => {
+    res.redirect(302, '/login.html?mode=register');
+  });
+  app.use(
+    '/admin',
+    express.static(env.adminDir, {
+      index: false,
+      redirect: false,
+      setHeaders(res, filePath) {
+        if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-store');
+      },
+    }),
+  );
+
+  // ---- Store front (built by Vite into dist/) ----
+  const hasDist = fs.existsSync(path.join(env.distDir, 'index.html'));
+  if (hasDist) {
+    app.use(
+      express.static(env.distDir, {
+        index: 'index.html',
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      }),
+    );
+  } else {
+    app.get('/', (req, res) => {
+      res
+        .status(503)
+        .type('text/plain; charset=utf-8')
+        .send('واجهة المتجر لم تُبنَ بعد. شغّل npm run build ثم أعد التشغيل.');
+    });
+  }
+
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/api')) return notFound(req, res);
+    if (req.method === 'GET' && !path.extname(req.path)) {
+      return res.redirect(302, '/');
+    }
+    return res.status(404).type('text/plain; charset=utf-8').send('الصفحة غير موجودة');
+  });
+
+  app.use(errorHandler);
+  return app;
+}

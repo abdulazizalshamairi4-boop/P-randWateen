@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>لوحة التحكم | وتين</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#FBF7F2" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script src="/admin/js/theme-init.js"></script>
+    <link rel="stylesheet" href="/admin/css/admin.css" />
+  </head>
+  <body data-page="dashboard">
+    <div class="admin-shell">
+      <aside class="admin-sidebar" id="sidebar" aria-label="القائمة الجانبية">
+        <a class="brand" href="/admin/dashboard.html" aria-label="وتين — لوحة التحكم">
+          <img class="brand-logo brand-logo--light" src="/logo-light.png" alt="وتين" width="170" height="48" decoding="async" />
+          <img class="brand-logo brand-logo--dark" src="/logo-dark.png" alt="" aria-hidden="true" width="170" height="48" decoding="async" />
+          <span class="brand-fallback" hidden>
+            <span class="brand-mark">وتين</span>
+            <span class="brand-sub">لوحة التحكم</span>
+          </span>
+        </a>
+
+        <nav class="admin-nav" aria-label="أقسام لوحة التحكم">
+          <button type="button" data-view="overview" class="is-active">نظرة عامة</button>
+          <button type="button" data-view="products">المنتجات</button>
+          <button type="button" data-view="orders">الطلبات</button>
+          <button type="button" data-view="categories">التصنيفات</button>
+          <button type="button" data-view="collections">المجموعات (الحكايات)</button>
+          <button type="button" data-view="testimonials">آراء العميلات</button>
+          <button type="button" data-view="settings">الإعدادات</button>
+        </nav>
+
+        <div class="admin-sidebar__foot">
+          <a href="/" target="_blank" rel="noopener">زيارة المتجر ↗</a>
+          <button type="button" id="logout-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+            </svg>
+            تسجيل الخروج
+          </button>
+        </div>
+      </aside>
+
+      <div class="admin-main">
+        <header class="admin-topbar">
+          <button type="button" class="icon-btn" id="sidebar-toggle" aria-label="فتح القائمة" aria-controls="sidebar" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+          <h1 id="view-title">نظرة عامة</h1>
+          <div class="admin-topbar__actions">
+            <span class="admin-user" id="admin-user"></span>
+            <button type="button" class="icon-btn" data-theme-toggle aria-label="تبديل الوضع">
+              <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+              </svg>
+              <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <main class="admin-content" id="view-root" tabindex="-1">
+          <p class="muted">جارٍ التحميل…</p>
+        </main>
+      </div>
+    </div>
+
+    <div id="modal-root"></div>
+    <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+    <script type="module" src="/admin/js/dashboard.js"></script>
+  </body>
+</html>

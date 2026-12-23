@@ -1,0 +1,72 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import multer from 'multer';
+import sharp from 'sharp';
+import { fileTypeFromBuffer } from 'file-type';
+import { env } from '../config/env.js';
+import { AppError } from './errors.js';
+
+const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_IMAGES_PER_UPLOAD = 8;
+
+export const uploadImages = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_IMAGE_BYTES,
+    files: MAX_IMAGES_PER_UPLOAD,
+    fields: 5,
+  },
+  fileFilter(req, file, cb) {
+    if (!ALLOWED_MIME.has(file.mimetype)) {
+      return cb(new AppError(400, 'INVALID_FILE_TYPE', 'الصور المسموحة: JPEG أو PNG أو WebP فقط'));
+    }
+    return cb(null, true);
+  },
+}).array('images', MAX_IMAGES_PER_UPLOAD);
+
+export const uploadCover = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_IMAGE_BYTES, files: 1, fields: 2 },
+  fileFilter(req, file, cb) {
+    if (!ALLOWED_MIME.has(file.mimetype)) {
+      return cb(new AppError(400, 'INVALID_FILE_TYPE', 'الصور المسموحة: JPEG أو PNG أو WebP فقط'));
+    }
+    return cb(null, true);
+  },
+}).single('cover');
+
+/**
+ * Checks the real file content, re-encodes it to WebP and saves it with a random name.
+ */
+export async function processAndSaveImage(buffer) {
+  const detected = await fileTypeFromBuffer(buffer);
+  if (!detected || !ALLOWED_MIME.has(detected.mime)) {
+    throw new AppError(400, 'INVALID_FILE_TYPE', 'محتوى الملف ليس صورة JPEG أو PNG أو WebP صالحة');
+  }
+  const filename = `${crypto.randomBytes(16).toString('hex')}.webp`;
+  await fs.mkdir(env.uploadsDir, { recursive: true });
+  const destination = path.join(env.uploadsDir, filename);
+  try {
+    await sharp(buffer, { limitInputPixels: 40_000_000, failOn: 'error' })
+      .rotate()
+      .resize({ width: 1400, height: 1800, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toFile(destination);
+  } catch {
+    throw new AppError(400, 'INVALID_IMAGE', 'تعذر قراءة الصورة، تأكدي أن الملف صورة سليمة');
+  }
+  return `/uploads/${filename}`;
+}
+
+export async function removeUploadedFile(publicPath) {
+  if (!publicPath || !publicPath.startsWith('/uploads/')) return;
+  const base = path.basename(publicPath);
+  const target = path.join(env.uploadsDir, base);
+  try {
+    await fs.unlink(target);
+  } catch {
+    /* file may be missing already */
+  }
+}

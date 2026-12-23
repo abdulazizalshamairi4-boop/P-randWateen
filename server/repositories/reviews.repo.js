@@ -1,0 +1,44 @@
+import { getDb } from '../db/connection.js';
+
+export function listReviewsForProduct(productId) {
+  return getDb()
+    .prepare(
+      `SELECT r.id, r.product_id, r.user_id, r.rating, r.body, r.created_at, u.name AS user_name
+       FROM product_reviews r
+       JOIN users u ON u.id = r.user_id
+       WHERE r.product_id = ?
+       ORDER BY r.created_at DESC, r.id DESC`,
+    )
+    .all(productId)
+    .map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      userName: r.user_name,
+      rating: r.rating,
+      body: r.body || '',
+      createdAt: r.created_at,
+    }));
+}
+
+export function getReviewSummary(productId) {
+  const row = getDb()
+    .prepare(
+      `SELECT COUNT(*) AS count, COALESCE(AVG(rating), 0) AS avg
+       FROM product_reviews WHERE product_id = ?`,
+    )
+    .get(productId);
+  return { count: row.count, avg: row.count ? Math.round(row.avg * 10) / 10 : 0 };
+}
+
+export function findReviewByProductAndUser(productId, userId) {
+  return getDb()
+    .prepare('SELECT * FROM product_reviews WHERE product_id = ? AND user_id = ?')
+    .get(productId, userId);
+}
+
+export function createReview({ productId, userId, rating, body }) {
+  const info = getDb()
+    .prepare('INSERT INTO product_reviews (product_id, user_id, rating, body) VALUES (?, ?, ?, ?)')
+    .run(productId, userId, rating, body || null);
+  return getDb().prepare('SELECT * FROM product_reviews WHERE id = ?').get(info.lastInsertRowid);
+}

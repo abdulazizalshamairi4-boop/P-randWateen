@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>العبايات | وتين</title>
+    <meta
+      name="description"
+      content="تصفحي فصول مجموعة وتين من العبايات النسائية الفاخرة: كلاسيك، سهرة، ويومية بمقاسات جاهزة وألوان متعددة."
+    />
+    <meta name="theme-color" content="#FBF7F2" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script src="/js/theme-init.js"></script>
+  </head>
+  <body data-page="products">
+    <a class="skip-link" href="#main">تجاوز إلى المحتوى</a>
+    <div id="site-header"></div>
+
+    <main id="main" class="page-main" tabindex="-1">
+      <section class="page-hero">
+        <div class="container page-hero__inner">
+          <span class="eyebrow">الحكاية</span>
+          <h1>فصول العبايات</h1>
+          <div class="embroidery" aria-hidden="true">
+            <svg viewBox="0 0 240 22" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+              <path d="M4 11c22 0 34-8 50-8s28 16 46 16 30-16 48-16 28 8 46 8 30-8 42-8" />
+              <circle cx="120" cy="11" r="2.6" fill="currentColor" stroke="none" />
+            </svg>
+          </div>
+          <p>لكل مجموعة فصلٌ من الحكاية: عنوان وقصة قصيرة، ثم قطعٌ اختيرت لتكمل الفصل معكِ.</p>
+        </div>
+      </section>
+
+      <!-- Sticky toolbar -->
+      <div class="products-bar" id="products-bar">
+        <div class="container">
+          <div class="products-bar__row">
+            <div class="chips-scroll" id="category-chips" role="group" aria-label="التصنيفات"></div>
+
+            <div class="products-bar__tools">
+              <form class="search-box" id="search-form" role="search">
+                <label class="sr-only" for="search-input">ابحثي عن عباية</label>
+                <span class="search-box__icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.3-4.3" />
+                  </svg>
+                </span>
+                <input
+                  class="input search-box__input"
+                  id="search-input"
+                  name="q"
+                  type="search"
+                  placeholder="ابحثي بالاسم أو القماش…"
+                  autocomplete="off"
+                  maxlength="80"
+                />
+              </form>
+
+              <label class="sr-only" for="sort-select">الترتيب</label>
+              <select class="select sort-select" id="sort-select">
+                <option value="newest">الأحدث أولاً</option>
+                <option value="price_asc">السعر: من الأقل للأعلى</option>
+                <option value="price_desc">السعر: من الأعلى للأقل</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section class="section products-section" aria-label="قائمة العبايات">
+        <div class="container">
+          <p class="products-count" id="result-count" aria-live="polite"></p>
+          <div id="chapters" aria-live="polite"></div>
+        </div>
+      </section>
+    </main>
+
+    <div id="site-footer"></div>
+    <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+    <script type="module" src="/js/pages/products.js"></script>
+  </body>
+</html>

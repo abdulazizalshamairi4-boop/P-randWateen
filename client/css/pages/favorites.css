@@ -1,0 +1,12 @@
+/* ============ Favorites page ============ */
+
+.favorites-section {
+  padding-block-start: clamp(1.75rem, 4vw, 2.75rem);
+}
+.favorites-count {
+  font-family: var(--font-heading);
+  font-size: 0.88rem;
+  color: var(--muted);
+  margin-block-end: 1.25rem;
+  min-height: 1.4em;
+}
