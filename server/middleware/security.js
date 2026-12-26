@@ -45,6 +45,11 @@ export function checkOrigin(req, res, next) {
 
 export function requireHttps(req, res, next) {
   if (!env.isProd || req.secure) return next();
+  // Allow internal loopback health checks (e.g. http://127.0.0.1:<port>/) without HTTPS redirect.
+  const host = (req.hostname || '').toLowerCase();
+  if (host === '127.0.0.1' || host === 'localhost' || host === '::1') {
+    return next();
+  }
   if (['GET', 'HEAD'].includes(req.method)) {
     return res.redirect(301, `https://${req.get('host')}${req.originalUrl}`);
   }
