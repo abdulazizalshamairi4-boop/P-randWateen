@@ -5,6 +5,7 @@ import multer from 'multer';
 import sharp from 'sharp';
 import { fileTypeFromBuffer } from 'file-type';
 import { env } from '../config/env.js';
+import { deleteUploadedFile, saveUploadedFile } from '../repositories/uploads.repo.js';
 import { AppError } from './errors.js';
 
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -38,7 +39,7 @@ export const uploadCover = multer({
 }).single('cover');
 
 /**
- * Checks the real file content, re-encodes it to WebP and saves it with a random name.
+ * Checks the real file content, re-encodes it to WebP and saves it permanently in the database.
  */
 export async function processAndSaveImage(buffer) {
   const detected = await fileTypeFromBuffer(buffer);
@@ -46,27 +47,28 @@ export async function processAndSaveImage(buffer) {
     throw new AppError(400, 'INVALID_FILE_TYPE', 'محتوى الملف ليس صورة JPEG أو PNG أو WebP صالحة');
   }
   const filename = `${crypto.randomBytes(16).toString('hex')}.webp`;
-  await fs.mkdir(env.uploadsDir, { recursive: true });
-  const destination = path.join(env.uploadsDir, filename);
+  let outputBuffer;
   try {
-    await sharp(buffer, { limitInputPixels: 40_000_000, failOn: 'error' })
+    outputBuffer = await sharp(buffer, { limitInputPixels: 40_000_000, failOn: 'error' })
       .rotate()
       .resize({ width: 1400, height: 1800, fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 82 })
-      .toFile(destination);
+      .toBuffer();
   } catch {
     throw new AppError(400, 'INVALID_IMAGE', 'تعذر قراءة الصورة، تأكدي أن الملف صورة سليمة');
   }
+  await saveUploadedFile(filename, 'image/webp', outputBuffer);
   return `/uploads/${filename}`;
 }
 
 export async function removeUploadedFile(publicPath) {
   if (!publicPath || !publicPath.startsWith('/uploads/')) return;
   const base = path.basename(publicPath);
+  await deleteUploadedFile(base);
   const target = path.join(env.uploadsDir, base);
   try {
     await fs.unlink(target);
   } catch {
-    /* file may be missing already */
+    /* file may not exist on disk */
   }
 }

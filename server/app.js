@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { env } from './config/env.js';
 import { getDb, initSchema } from './db/connection.js';
+import { getUploadedFile } from './repositories/uploads.repo.js';
 import { errorHandler, notFound } from './middleware/errors.js';
 import {
   checkOrigin,
@@ -59,7 +60,24 @@ export async function createApp() {
 
   app.use(requireHttps);
 
-  // Uploaded images (processed and re-encoded by sharp)
+  // Uploaded images (processed and re-encoded by sharp; stored permanently in DB, with local disk fallback)
+  app.get('/uploads/:name', async (req, res, next) => {
+    try {
+      const name = String(req.params.name || '');
+      if (!/^[a-zA-Z0-9._-]+$/.test(name) || name.startsWith('.')) {
+        return next();
+      }
+      const file = await getUploadedFile(name);
+      if (file) {
+        res.set('Content-Type', file.mime || 'image/webp');
+        res.set('Cache-Control', 'public, max-age=31536000, immutable');
+        return res.send(file.data);
+      }
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  });
   app.use(
     '/uploads',
     express.static(env.uploadsDir, {

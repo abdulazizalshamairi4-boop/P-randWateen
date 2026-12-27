@@ -132,6 +132,13 @@ CREATE TABLE sessions (
   expires_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS uploaded_files (
+  name       TEXT PRIMARY KEY,
+  mime       TEXT NOT NULL,
+  data       BLOB NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX idx_products_category ON products(category_id, is_active);
 CREATE INDEX idx_orders_status ON orders(status, created_at);
 CREATE UNIQUE INDEX idx_products_single_story ON products(is_story) WHERE is_story = 1;

@@ -7,6 +7,7 @@ import { closeDb, getDb, initSchema } from './connection.js';
 import { hashPassword, ARGON_OPTIONS } from '../services/auth.service.js';
 import { countAdmins, createAdmin } from '../repositories/admins.repo.js';
 import { setSettings } from '../repositories/settings.repo.js';
+import { hasUploadedFile, saveUploadedFile } from '../repositories/uploads.repo.js';
 
 const PRODUCT_DEFS = [
   {
@@ -210,40 +211,54 @@ const TESTIMONIAL_DEFS = [
   },
 ];
 
-async function prepareImages() {
+async function prepareImages({ onlyMissing = false } = {}) {
   const assetsDir = path.join(env.rootDir, 'seed-assets');
-  fs.mkdirSync(env.uploadsDir, { recursive: true });
   for (let i = 1; i <= 8; i += 1) {
     const source = path.join(assetsDir, `p${i}.jpg`);
     if (!fs.existsSync(source)) continue;
+    const nameA = `seed-p${i}-a.webp`;
+    const nameB = `seed-p${i}-b.webp`;
+    const needA = !onlyMissing || !(await hasUploadedFile(nameA));
+    const needB = !onlyMissing || !(await hasUploadedFile(nameB));
+    if (!needA && !needB) continue;
+
     const meta = await sharp(source).metadata();
     const w = meta.width || 880;
     const h = meta.height || 1184;
-    // eslint-disable-next-line no-await-in-loop
-    await sharp(source)
-      .resize({ width: 1000, height: 1350, fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 80 })
-      .toFile(path.join(env.uploadsDir, `seed-p${i}-a.webp`));
-    // Second image: closer crop to show fabric and details.
-    // eslint-disable-next-line no-await-in-loop
-    await sharp(source)
-      .extract({
-        left: Math.round(w * 0.1),
-        top: Math.round(h * 0.14),
-        width: Math.round(w * 0.8),
-        height: Math.round(h * 0.78),
-      })
-      .resize({ width: 1000, height: 1350, fit: 'cover' })
-      .modulate({ brightness: 1.03 })
-      .webp({ quality: 80 })
-      .toFile(path.join(env.uploadsDir, `seed-p${i}-b.webp`));
+    if (needA) {
+      // eslint-disable-next-line no-await-in-loop
+      const bufA = await sharp(source)
+        .resize({ width: 1000, height: 1350, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .toBuffer();
+      // eslint-disable-next-line no-await-in-loop
+      await saveUploadedFile(nameA, 'image/webp', bufA);
+    }
+    if (needB) {
+      // Second image: closer crop to show fabric and details.
+      // eslint-disable-next-line no-await-in-loop
+      const bufB = await sharp(source)
+        .extract({
+          left: Math.round(w * 0.1),
+          top: Math.round(h * 0.14),
+          width: Math.round(w * 0.8),
+          height: Math.round(h * 0.78),
+        })
+        .resize({ width: 1000, height: 1350, fit: 'cover' })
+        .modulate({ brightness: 1.03 })
+        .webp({ quality: 80 })
+        .toBuffer();
+      // eslint-disable-next-line no-await-in-loop
+      await saveUploadedFile(nameB, 'image/webp', bufB);
+    }
   }
   const heroSource = path.join(assetsDir, 'hero.jpg');
-  if (fs.existsSync(heroSource)) {
-    await sharp(heroSource)
+  if (fs.existsSync(heroSource) && (!onlyMissing || !(await hasUploadedFile('hero-silk.webp')))) {
+    const heroBuf = await sharp(heroSource)
       .resize({ width: 1600, height: 900, fit: 'cover' })
       .webp({ quality: 78 })
-      .toFile(path.join(env.uploadsDir, 'hero-silk.webp'));
+      .toBuffer();
+    await saveUploadedFile('hero-silk.webp', 'image/webp', heroBuf);
   }
 }
 
@@ -254,10 +269,11 @@ export async function seedDatabase({ force = false } = {}) {
   const existingProducts = existingRow.count;
   const adminCount = await countAdmins();
   if (!force && (adminCount > 0 || existingProducts > 0)) {
+    await prepareImages({ onlyMissing: true });
     return false;
   }
 
-  await prepareImages();
+  await prepareImages({ onlyMissing: false });
   const passwordHash = await hashPassword(env.adminPassword);
 
   const tx = db.transaction(async () => {

@@ -298,6 +298,12 @@ async function migrate(database) {
     jti TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL
   )`);
+  await database.exec(`CREATE TABLE IF NOT EXISTS uploaded_files (
+    name       TEXT PRIMARY KEY,
+    mime       TEXT NOT NULL,
+    data       BLOB NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
   await database.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_admins_email ON admins(email);
     CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, created_at);
