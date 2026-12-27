@@ -16,8 +16,8 @@ import authRoutes from './routes/auth.routes.js';
 import accountRoutes from './routes/account.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 
-export function createApp() {
-  initSchema();
+export async function createApp() {
+  await initSchema();
   fs.mkdirSync(env.uploadsDir, { recursive: true });
 
   const app = express();

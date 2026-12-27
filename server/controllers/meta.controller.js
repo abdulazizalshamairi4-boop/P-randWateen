@@ -5,15 +5,16 @@ import { getPublicSettings } from '../services/settings.service.js';
 import { asyncHandler } from '../middleware/errors.js';
 
 export const categoriesHandler = asyncHandler(async (req, res) => {
-  res.json({ items: listCategories() });
+  res.json({ items: await listCategories() });
 });
 
 export const collectionsHandler = asyncHandler(async (req, res) => {
-  res.json({ items: listCollections() });
+  res.json({ items: await listCollections() });
 });
 
 export const testimonialsHandler = asyncHandler(async (req, res) => {
-  const items = listVisibleTestimonials().map((t) => ({
+  const rows = await listVisibleTestimonials();
+  const items = rows.map((t) => ({
     id: t.id,
     customerName: t.customer_name,
     body: t.body,
@@ -22,5 +23,5 @@ export const testimonialsHandler = asyncHandler(async (req, res) => {
 });
 
 export const publicSettingsHandler = asyncHandler(async (req, res) => {
-  res.json(getPublicSettings());
+  res.json(await getPublicSettings());
 });

@@ -1,6 +1,6 @@
 import { getDb } from '../db/connection.js';
 
-export function listCollections() {
+export async function listCollections() {
   return getDb()
     .prepare(
       `SELECT cl.id, cl.title, cl.story, cl.cover_image, cl.sort,
@@ -11,26 +11,27 @@ export function listCollections() {
     .all();
 }
 
-export function findCollectionById(id) {
+export async function findCollectionById(id) {
   return getDb()
     .prepare('SELECT id, title, story, cover_image, sort FROM collections WHERE id = ?')
     .get(id);
 }
 
-export function createCollection({ title, story, coverImage, sort }) {
-  const info = getDb()
+export async function createCollection({ title, story, coverImage, sort }) {
+  const info = await getDb()
     .prepare('INSERT INTO collections (title, story, cover_image, sort) VALUES (?, ?, ?, ?)')
     .run(title, story ?? null, coverImage ?? null, sort);
   return findCollectionById(info.lastInsertRowid);
 }
 
-export function updateCollection(id, { title, story, coverImage, sort }) {
-  getDb()
+export async function updateCollection(id, { title, story, coverImage, sort }) {
+  await getDb()
     .prepare('UPDATE collections SET title = ?, story = ?, cover_image = ?, sort = ? WHERE id = ?')
     .run(title, story ?? null, coverImage ?? null, sort, id);
   return findCollectionById(id);
 }
 
-export function deleteCollection(id) {
-  return getDb().prepare('DELETE FROM collections WHERE id = ?').run(id).changes > 0;
+export async function deleteCollection(id) {
+  const res = await getDb().prepare('DELETE FROM collections WHERE id = ?').run(id);
+  return res.changes > 0;
 }

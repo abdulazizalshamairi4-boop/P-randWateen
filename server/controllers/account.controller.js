@@ -4,12 +4,12 @@ import { findOrderForUser, listOrdersByUser } from '../repositories/orders.repo.
 import { changeUserProfile } from '../services/auth.service.js';
 
 export const listMyOrdersHandler = asyncHandler(async (req, res) => {
-  res.json({ items: listOrdersByUser(req.userId) });
+  res.json({ items: await listOrdersByUser(req.userId) });
 });
 
 export const getMyOrderHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
-  const order = findOrderForUser(id, req.userId);
+  const order = await findOrderForUser(id, req.userId);
   if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', 'الطلب غير موجود');
   res.json({ order });
 });

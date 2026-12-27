@@ -39,6 +39,8 @@ export const env = {
   adminEmail: (process.env.ADMIN_EMAIL || 'admin@wateen.store').trim().toLowerCase(),
   adminPassword: required('ADMIN_PASSWORD', () => 'Wateen-Admin-2026!Secure'),
   dbPath: path.resolve(rootDir, process.env.DB_PATH || './server/db/wateen.db'),
+  libsqlUrl: (process.env.LIBSQL_URL || '').trim(),
+  libsqlAuthToken: (process.env.LIBSQL_AUTH_TOKEN || '').trim(),
   distDir: path.join(rootDir, 'dist'),
   adminDir: path.join(rootDir, 'admin'),
   uploadsDir: path.resolve(rootDir, process.env.UPLOADS_DIR || './uploads'),

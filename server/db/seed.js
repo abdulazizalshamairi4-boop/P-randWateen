@@ -248,19 +248,21 @@ async function prepareImages() {
 }
 
 export async function seedDatabase({ force = false } = {}) {
-  initSchema();
+  await initSchema();
   const db = getDb();
-  const existingProducts = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;
-  if (!force && (countAdmins() > 0 || existingProducts > 0)) {
+  const existingRow = await db.prepare('SELECT COUNT(*) AS count FROM products').get();
+  const existingProducts = existingRow.count;
+  const adminCount = await countAdmins();
+  if (!force && (adminCount > 0 || existingProducts > 0)) {
     return false;
   }
 
   await prepareImages();
   const passwordHash = await hashPassword(env.adminPassword);
 
-  const tx = db.transaction(() => {
+  const tx = db.transaction(async () => {
     if (force) {
-      db.exec(`
+      await db.exec(`
         DELETE FROM order_items;
         DELETE FROM orders;
         DELETE FROM product_images;
@@ -277,18 +279,18 @@ export async function seedDatabase({ force = false } = {}) {
         DELETE FROM product_reviews;
         DELETE FROM users;
       `);
-      const hasSequence = db
+      const hasSequence = await db
         .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'")
         .get();
-      if (hasSequence) db.exec('DELETE FROM sqlite_sequence');
+      if (hasSequence) await db.exec('DELETE FROM sqlite_sequence');
     }
 
-    createAdmin({ username: env.adminUsername, email: env.adminEmail, passwordHash });
+    await createAdmin({ username: env.adminUsername, email: env.adminEmail, passwordHash });
 
     const catIds = {};
     const insertCat = db.prepare('INSERT INTO categories (name, slug, sort) VALUES (?, ?, ?)');
     for (const c of CATEGORY_DEFS) {
-      catIds[c.slug] = Number(insertCat.run(c.name, c.slug, c.sort).lastInsertRowid);
+      catIds[c.slug] = Number((await insertCat.run(c.name, c.slug, c.sort)).lastInsertRowid);
     }
 
     const colStmt = db.prepare(
@@ -297,7 +299,7 @@ export async function seedDatabase({ force = false } = {}) {
     const colIds = [];
     for (const c of COLLECTION_DEFS) {
       colIds.push(
-        Number(colStmt.run(c.title, c.story, `/uploads/${c.cover}`, c.sort).lastInsertRowid),
+        Number((await colStmt.run(c.title, c.story, `/uploads/${c.cover}`, c.sort)).lastInsertRowid),
       );
     }
 
@@ -313,36 +315,35 @@ export async function seedDatabase({ force = false } = {}) {
     );
 
     for (const p of PRODUCT_DEFS) {
-      const productId = Number(
-        prodStmt.run(
-          catIds[p.category],
-          colIds[p.collection - 1],
-          p.name,
-          p.slug,
-          p.description,
-          p.fabric,
-          p.care,
-          p.price,
-          p.salePrice,
-          p.featured ? 1 : 0,
-          `-${p.daysAgo} days`,
-        ).lastInsertRowid,
+      const productRes = await prodStmt.run(
+        catIds[p.category],
+        colIds[p.collection - 1],
+        p.name,
+        p.slug,
+        p.description,
+        p.fabric,
+        p.care,
+        p.price,
+        p.salePrice,
+        p.featured ? 1 : 0,
+        `-${p.daysAgo} days`,
       );
-      imgStmt.run(productId, `/uploads/seed-p${p.img}-a.webp`, 0);
-      imgStmt.run(productId, `/uploads/seed-p${p.img}-b.webp`, 1);
+      const productId = Number(productRes.lastInsertRowid);
+      await imgStmt.run(productId, `/uploads/seed-p${p.img}-a.webp`, 0);
+      await imgStmt.run(productId, `/uploads/seed-p${p.img}-b.webp`, 1);
       for (const c of p.colors) {
-        c.stocks.forEach((stock, idx) => {
-          varStmt.run(productId, SIZES[idx], c.color, c.hex, stock);
-        });
+        for (let idx = 0; idx < c.stocks.length; idx += 1) {
+          await varStmt.run(productId, SIZES[idx], c.color, c.hex, c.stocks[idx]);
+        }
       }
     }
 
     const testiStmt = db.prepare(
       'INSERT INTO testimonials (customer_name, body, is_visible) VALUES (?, ?, 1)',
     );
-    for (const t of TESTIMONIAL_DEFS) testiStmt.run(t.customerName, t.body);
+    for (const t of TESTIMONIAL_DEFS) await testiStmt.run(t.customerName, t.body);
 
-    setSettings({
+    await setSettings({
       whatsapp_number: '967770000000',
       currency: 'ر.ي',
       delivery_fee: '2000',
@@ -352,7 +353,7 @@ export async function seedDatabase({ force = false } = {}) {
       announcement: 'توصيل لجميع المدن • الدفع عند الاستلام',
     });
   });
-  tx();
+  await tx();
   return true;
 }
 
@@ -371,15 +372,15 @@ const isDirectRun =
 if (isDirectRun) {
   const force = process.argv.includes('--reset');
   seedDatabase({ force })
-    .then((created) => {
+    .then(async (created) => {
       // eslint-disable-next-line no-console
       console.log(created ? '[seed] Done.' : '[seed] Data already exists. Use --reset to reseed.');
-      closeDb();
+      await closeDb();
     })
-    .catch((err) => {
+    .catch(async (err) => {
       // eslint-disable-next-line no-console
       console.error('[seed] Failed:', err);
-      closeDb();
+      await closeDb();
       process.exitCode = 1;
     });
 }

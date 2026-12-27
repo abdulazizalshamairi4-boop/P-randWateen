@@ -3,11 +3,11 @@ import { addProductReview, getProductReviews } from '../services/reviews.service
 
 export const listReviewsHandler = asyncHandler(async (req, res) => {
   const { slug } = req.validatedParams;
-  res.json(getProductReviews(slug, req.userId || null));
+  res.json(await getProductReviews(slug, req.userId || null));
 });
 
 export const createReviewHandler = asyncHandler(async (req, res) => {
   const { slug } = req.validatedParams;
-  const result = addProductReview(slug, req.userId, req.validatedBody);
+  const result = await addProductReview(slug, req.userId, req.validatedBody);
   res.status(201).json(result);
 });

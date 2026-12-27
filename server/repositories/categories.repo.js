@@ -1,6 +1,6 @@
 import { getDb } from '../db/connection.js';
 
-export function listCategories() {
+export async function listCategories() {
   return getDb()
     .prepare(
       `SELECT c.id, c.name, c.slug, c.sort,
@@ -11,32 +11,34 @@ export function listCategories() {
     .all();
 }
 
-export function findCategoryById(id) {
+export async function findCategoryById(id) {
   return getDb().prepare('SELECT id, name, slug, sort FROM categories WHERE id = ?').get(id);
 }
 
-export function findCategoryBySlug(slug) {
+export async function findCategoryBySlug(slug) {
   return getDb().prepare('SELECT id, name, slug, sort FROM categories WHERE slug = ?').get(slug);
 }
 
-export function createCategory({ name, slug, sort }) {
-  const info = getDb()
+export async function createCategory({ name, slug, sort }) {
+  const info = await getDb()
     .prepare('INSERT INTO categories (name, slug, sort) VALUES (?, ?, ?)')
     .run(name, slug, sort);
   return findCategoryById(info.lastInsertRowid);
 }
 
-export function updateCategory(id, { name, slug, sort }) {
-  getDb()
+export async function updateCategory(id, { name, slug, sort }) {
+  await getDb()
     .prepare('UPDATE categories SET name = ?, slug = ?, sort = ? WHERE id = ?')
     .run(name, slug, sort, id);
   return findCategoryById(id);
 }
 
-export function countProductsInCategory(id) {
-  return getDb().prepare('SELECT COUNT(*) AS count FROM products WHERE category_id = ?').get(id).count;
+export async function countProductsInCategory(id) {
+  const row = await getDb().prepare('SELECT COUNT(*) AS count FROM products WHERE category_id = ?').get(id);
+  return row.count;
 }
 
-export function deleteCategory(id) {
-  return getDb().prepare('DELETE FROM categories WHERE id = ?').run(id).changes > 0;
+export async function deleteCategory(id) {
+  const res = await getDb().prepare('DELETE FROM categories WHERE id = ?').run(id);
+  return res.changes > 0;
 }

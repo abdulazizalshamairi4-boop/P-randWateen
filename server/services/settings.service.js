@@ -1,9 +1,9 @@
 import { getAllSettings, setSettings } from '../repositories/settings.repo.js';
 import { getStoryProduct } from '../repositories/products.repo.js';
 
-export function getPublicSettings() {
-  const s = getAllSettings();
-  const storyProduct = getStoryProduct();
+export async function getPublicSettings() {
+  const s = await getAllSettings();
+  const storyProduct = await getStoryProduct();
   return {
     currency: s.currency,
     deliveryFee: Number.parseInt(s.delivery_fee, 10) || 0,
@@ -16,10 +16,10 @@ export function getPublicSettings() {
   };
 }
 
-export function getAdminSettings() {
+export async function getAdminSettings() {
   return getAllSettings();
 }
 
-export function updateSettings(entries) {
+export async function updateSettings(entries) {
   return setSettings(entries);
 }

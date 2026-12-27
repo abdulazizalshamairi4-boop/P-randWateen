@@ -13,7 +13,7 @@ function getTokenFromReq(req) {
 }
 
 export const meHandler = [requireAdmin, asyncHandler(async (req, res) => {
-  const admin = findAdminById(req.adminId);
+  const admin = await findAdminById(req.adminId);
   if (!admin) throw new AppError(401, 'UNAUTHENTICATED', 'يلزم تسجيل الدخول');
   const token = getTokenFromReq(req);
   if (token) res.cookie('wateen_token', token, cookieOpts());

@@ -6,15 +6,18 @@ import { seedIfNeeded } from './db/seed.js';
 
 async function main() {
   await seedIfNeeded();
-  const app = createApp();
+  const app = await createApp();
   const server = app.listen(env.port, '0.0.0.0', () => {
-    logger.info({ port: env.port, env: env.nodeEnv, origin: env.appOrigin }, 'Wateen server started');
+    logger.info(
+      { port: env.port, env: env.nodeEnv, origin: env.appOrigin, db: env.libsqlUrl ? 'libsql' : 'sqlite' },
+      'Wateen server started',
+    );
   });
 
   const shutdown = (signal) => {
     logger.info({ signal }, 'shutting down');
-    server.close(() => {
-      closeDb();
+    server.close(async () => {
+      await closeDb();
       process.exit(0);
     });
     setTimeout(() => process.exit(0), 5000).unref();

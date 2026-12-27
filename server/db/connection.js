@@ -1,9 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { DatabaseSync } from 'node:sqlite';
+import { createClient } from '@libsql/client';
 import { env } from '../config/env.js';
 
 let db = null;
+let readyPromise = null;
+const txStorage = new AsyncLocalStorage();
 
 function normalize(value) {
   if (value === undefined) return null;
@@ -12,6 +16,17 @@ function normalize(value) {
 }
 
 function normalizeParams(params) {
+  if (
+    params.length === 1 &&
+    params[0] &&
+    typeof params[0] === 'object' &&
+    !Array.isArray(params[0]) &&
+    !ArrayBuffer.isView(params[0])
+  ) {
+    const out = {};
+    for (const [key, value] of Object.entries(params[0])) out[key] = normalize(value);
+    return out;
+  }
   return params.map((param) => {
     if (param && typeof param === 'object' && !ArrayBuffer.isView(param)) {
       const out = {};
@@ -22,32 +37,42 @@ function normalizeParams(params) {
   });
 }
 
-/**
- * Small compatibility layer over Node's built-in `node:sqlite`.
- * It keeps the same `prepare/get/all/run` and `transaction` API the app uses,
- * so no native compilation (Python / Visual Studio) is needed on any system.
- */
-class Statement {
+function normalizeRow(row) {
+  if (!row) return undefined;
+  const out = {};
+  for (const [key, value] of Object.entries(row)) {
+    out[key] = typeof value === 'bigint' ? Number(value) : value;
+  }
+  return out;
+}
+
+// ---------- Local SQLite backend (node:sqlite) ----------
+
+class LocalStatement {
   #stmt;
 
   constructor(stmt) {
     this.#stmt = stmt;
   }
 
-  get(...params) {
-    return this.#stmt.get(...normalizeParams(params));
+  async get(...params) {
+    return normalizeRow(this.#stmt.get(...normalizeParams(params)));
   }
 
-  all(...params) {
-    return this.#stmt.all(...normalizeParams(params));
+  async all(...params) {
+    return this.#stmt.all(...normalizeParams(params)).map(normalizeRow);
   }
 
-  run(...params) {
-    return this.#stmt.run(...normalizeParams(params));
+  async run(...params) {
+    const info = this.#stmt.run(...normalizeParams(params));
+    return {
+      changes: Number(info.changes ?? 0),
+      lastInsertRowid: info.lastInsertRowid !== undefined ? Number(info.lastInsertRowid) : 0,
+    };
   }
 }
 
-class Database {
+class LocalDatabase {
   #database;
   #depth = 0;
 
@@ -55,27 +80,33 @@ class Database {
     this.#database = new DatabaseSync(filename);
   }
 
-  exec(sql) {
+  async init() {
+    this.#database.exec('PRAGMA foreign_keys = ON');
+    this.#database.exec('PRAGMA journal_mode = WAL');
+    this.#database.exec('PRAGMA busy_timeout = 5000');
+  }
+
+  async exec(sql) {
     return this.#database.exec(sql);
   }
 
   prepare(sql) {
-    return new Statement(this.#database.prepare(sql));
+    return new LocalStatement(this.#database.prepare(sql));
   }
 
-  close() {
+  async close() {
     return this.#database.close();
   }
 
   /** Runs `fn` inside a transaction; nested calls use savepoints. */
   transaction(fn) {
-    return (...args) => {
+    return async (...args) => {
       const outer = this.#depth === 0;
       const savepoint = `wateen_sp_${this.#depth}`;
       this.#database.exec(outer ? 'BEGIN IMMEDIATE' : `SAVEPOINT ${savepoint}`);
       this.#depth += 1;
       try {
-        const result = fn(...args);
+        const result = await fn(...args);
         this.#depth -= 1;
         this.#database.exec(outer ? 'COMMIT' : `RELEASE ${savepoint}`);
         return result;
@@ -97,33 +128,139 @@ class Database {
   }
 }
 
+// ---------- Remote libSQL backend (@libsql/client / Enzonic Databases) ----------
+
+class LibsqlStatement {
+  #client;
+  #sql;
+
+  constructor(client, sql) {
+    this.#client = client;
+    this.#sql = sql;
+  }
+
+  #executor() {
+    return txStorage.getStore() || this.#client;
+  }
+
+  async get(...params) {
+    const args = normalizeParams(params);
+    const rs = await this.#executor().execute({ sql: this.#sql, args });
+    return normalizeRow(rs.rows[0]);
+  }
+
+  async all(...params) {
+    const args = normalizeParams(params);
+    const rs = await this.#executor().execute({ sql: this.#sql, args });
+    return rs.rows.map(normalizeRow);
+  }
+
+  async run(...params) {
+    const args = normalizeParams(params);
+    const rs = await this.#executor().execute({ sql: this.#sql, args });
+    return {
+      changes: Number(rs.rowsAffected ?? 0),
+      lastInsertRowid: rs.lastInsertRowid !== undefined ? Number(rs.lastInsertRowid) : 0,
+    };
+  }
+}
+
+class LibsqlDatabase {
+  #client;
+
+  constructor(url, authToken) {
+    this.#client = createClient(authToken ? { url, authToken } : { url });
+  }
+
+  async init() {
+    await this.#client.execute('PRAGMA foreign_keys = ON');
+  }
+
+  async exec(sql) {
+    const executor = txStorage.getStore();
+    if (executor) {
+      return executor.executeMultiple(sql);
+    }
+    return this.#client.executeMultiple(sql);
+  }
+
+  prepare(sql) {
+    return new LibsqlStatement(this.#client, sql);
+  }
+
+  async close() {
+    this.#client.close();
+  }
+
+  /** Runs `fn` inside a libSQL write transaction; nested calls reuse the outer tx. */
+  transaction(fn) {
+    return async (...args) => {
+      if (txStorage.getStore()) {
+        return fn(...args);
+      }
+      const tx = await this.#client.transaction('write');
+      try {
+        const result = await txStorage.run(tx, () => fn(...args));
+        await tx.commit();
+        return result;
+      } catch (err) {
+        try {
+          await tx.rollback();
+        } catch {
+          /* keep the original error */
+        }
+        throw err;
+      } finally {
+        try {
+          tx.close();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }
+}
+
 /**
- * Opens the SQLite database (once) and enables foreign keys on that connection.
+ * Returns the singleton database wrapper (libSQL when LIBSQL_URL is set, local SQLite otherwise).
  */
 export function getDb() {
   if (db) return db;
-  fs.mkdirSync(path.dirname(env.dbPath), { recursive: true });
-  db = new Database(env.dbPath);
-  db.exec('PRAGMA foreign_keys = ON');
-  db.exec('PRAGMA journal_mode = WAL');
-  db.exec('PRAGMA busy_timeout = 5000');
+  if (env.libsqlUrl) {
+    db = new LibsqlDatabase(env.libsqlUrl, env.libsqlAuthToken);
+  } else {
+    fs.mkdirSync(path.dirname(env.dbPath), { recursive: true });
+    db = new LocalDatabase(env.dbPath);
+  }
   return db;
 }
 
-export function schemaExists(database = getDb()) {
-  const row = database
+export async function ensureDbReady() {
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      const database = getDb();
+      await database.init();
+      return database;
+    })();
+  }
+  return readyPromise;
+}
+
+export async function schemaExists(database = getDb()) {
+  const row = await database
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'admins'")
     .get();
   return Boolean(row);
 }
 
-function hasColumn(database, table, column) {
-  return database.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+async function hasColumn(database, table, column) {
+  const cols = await database.prepare(`PRAGMA table_info(${table})`).all();
+  return cols.some((c) => c.name === column);
 }
 
 /** Upgrades databases created before accounts, reviews and order ownership existed. */
-function migrate(database) {
-  database.exec(`
+async function migrate(database) {
+  await database.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id            INTEGER PRIMARY KEY,
       name          TEXT NOT NULL,
@@ -142,33 +279,33 @@ function migrate(database) {
       UNIQUE (product_id, user_id)
     );
   `);
-  if (!hasColumn(database, 'admins', 'email')) {
-    database.exec('ALTER TABLE admins ADD COLUMN email TEXT');
+  if (!(await hasColumn(database, 'admins', 'email'))) {
+    await database.exec('ALTER TABLE admins ADD COLUMN email TEXT');
   }
-  if (!hasColumn(database, 'admins', 'auth_version')) {
-    database.exec('ALTER TABLE admins ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0');
+  if (!(await hasColumn(database, 'admins', 'auth_version'))) {
+    await database.exec('ALTER TABLE admins ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0');
   }
-  if (!hasColumn(database, 'users', 'auth_version')) {
-    database.exec('ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0');
+  if (!(await hasColumn(database, 'users', 'auth_version'))) {
+    await database.exec('ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0');
   }
-  if (!hasColumn(database, 'orders', 'user_id')) {
-    database.exec('ALTER TABLE orders ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  if (!(await hasColumn(database, 'orders', 'user_id'))) {
+    await database.exec('ALTER TABLE orders ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
   }
-  if (!hasColumn(database, 'products', 'is_story')) {
-    database.exec('ALTER TABLE products ADD COLUMN is_story INTEGER NOT NULL DEFAULT 0');
+  if (!(await hasColumn(database, 'products', 'is_story'))) {
+    await database.exec('ALTER TABLE products ADD COLUMN is_story INTEGER NOT NULL DEFAULT 0');
   }
-  database.exec(`CREATE TABLE IF NOT EXISTS revoked_tokens (
+  await database.exec(`CREATE TABLE IF NOT EXISTS revoked_tokens (
     jti TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL
   )`);
-  database.exec(`
+  await database.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_admins_email ON admins(email);
     CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_reviews_product ON product_reviews(product_id, created_at);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_products_single_story ON products(is_story) WHERE is_story = 1;
   `);
   // Give an existing admin an email address so they can sign in with either username or email.
-  database
+  await database
     .prepare("UPDATE admins SET email = ? WHERE username = ? AND (email IS NULL OR email = '')")
     .run(env.adminEmail, env.adminUsername);
 }
@@ -176,21 +313,22 @@ function migrate(database) {
 /**
  * Applies schema.sql on an empty database, or migrates an existing one.
  */
-export function initSchema() {
-  const database = getDb();
-  if (schemaExists(database)) {
-    migrate(database);
+export async function initSchema() {
+  const database = await ensureDbReady();
+  if (await schemaExists(database)) {
+    await migrate(database);
     return;
   }
   const schemaPath = path.join(env.rootDir, 'server', 'db', 'schema.sql');
   const sql = fs.readFileSync(schemaPath, 'utf8');
-  database.exec(sql);
-  migrate(database);
+  await database.exec(sql);
+  await migrate(database);
 }
 
-export function closeDb() {
+export async function closeDb() {
   if (db) {
-    db.close();
+    await db.close();
     db = null;
+    readyPromise = null;
   }
 }

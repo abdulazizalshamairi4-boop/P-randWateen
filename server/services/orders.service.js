@@ -14,8 +14,8 @@ import { buildOrderMessage, buildWhatsappUrl } from './whatsapp.service.js';
 import { AppError } from '../middleware/errors.js';
 import { getPublicSettings } from './settings.service.js';
 
-export function createOrder(payload, userId = null) {
-  const quote = quoteItems(payload.items);
+export async function createOrder(payload, userId = null) {
+  const quote = await quoteItems(payload.items);
   if (!quote.items.length) {
     throw new AppError(400, 'EMPTY_ORDER', 'السلة فارغة');
   }
@@ -29,10 +29,10 @@ export function createOrder(payload, userId = null) {
     );
   }
 
-  const settings = getPublicSettings();
+  const settings = await getPublicSettings();
   const db = getDb();
-  const tx = db.transaction(() => {
-    const orderNo = nextOrderNo(new Date());
+  const tx = db.transaction(async () => {
+    const orderNo = await nextOrderNo(new Date());
     const items = quote.items.map((i) => ({
       variantId: i.variantId,
       productName: i.name,
@@ -41,7 +41,7 @@ export function createOrder(payload, userId = null) {
       unitPrice: i.unitPrice,
       qty: i.qty,
     }));
-    const orderId = repoCreateOrder({
+    const orderId = await repoCreateOrder({
       orderNo,
       userId,
       customer: payload.customer,
@@ -53,17 +53,17 @@ export function createOrder(payload, userId = null) {
     });
     return { orderId, orderNo };
   });
-  const { orderId, orderNo } = tx();
-  const order = findOrderById(orderId);
+  const { orderId, orderNo } = await tx();
+  const order = await findOrderById(orderId);
   const message = buildOrderMessage({ order, items: order.items, currency: order.currency });
   const whatsappUrl = buildWhatsappUrl(settings.whatsappNumber, message);
   return { orderId, orderNo, total: order.total, currency: order.currency, whatsappUrl };
 }
 
-export function updateOrderStatus(orderId, newStatus, actor = {}) {
+export async function updateOrderStatus(orderId, newStatus, actor = {}) {
   const db = getDb();
-  const tx = db.transaction(() => {
-    const order = findOrderById(orderId);
+  const tx = db.transaction(async () => {
+    const order = await findOrderById(orderId);
     if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', 'الطلب غير موجود');
     if (order.status === newStatus) return;
 
@@ -71,7 +71,7 @@ export function updateOrderStatus(orderId, newStatus, actor = {}) {
     if (needsStock && order.stock_deducted === 0) {
       for (const item of order.items) {
         if (!item.variant_id) continue;
-        const variant = getVariantStock(item.variant_id);
+        const variant = await getVariantStock(item.variant_id);
         if (!variant) {
           throw new AppError(
             409,
@@ -89,32 +89,32 @@ export function updateOrderStatus(orderId, newStatus, actor = {}) {
       }
       for (const item of order.items) {
         if (!item.variant_id) continue;
-        adjustVariantStock(item.variant_id, -item.qty);
+        await adjustVariantStock(item.variant_id, -item.qty);
       }
-      setStockDeducted(order.id, true);
+      await setStockDeducted(order.id, true);
     }
 
     if (newStatus === 'cancelled' && order.stock_deducted === 1) {
       for (const item of order.items) {
         if (!item.variant_id) continue;
-        const variant = getVariantStock(item.variant_id);
-        if (variant) adjustVariantStock(item.variant_id, item.qty);
+        const variant = await getVariantStock(item.variant_id);
+        if (variant) await adjustVariantStock(item.variant_id, item.qty);
       }
-      setStockDeducted(order.id, false);
+      await setStockDeducted(order.id, false);
     }
 
-    repoUpdateStatus(order.id, newStatus);
-    addAuditLog({
+    await repoUpdateStatus(order.id, newStatus);
+    await addAuditLog({
       action: 'order_status_changed',
       detail: `order=${order.order_no} ${order.status}->${newStatus} by=${actor.username || 'admin'}`,
       ip: actor.ip,
     });
   });
-  tx();
+  await tx();
   return findOrderById(orderId);
 }
 
-export function exportOrdersCsv(filters = {}) {
+export async function exportOrdersCsv(filters = {}) {
   const csvCell = (value) => {
     let text = value == null ? '' : String(value);
     if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
@@ -128,7 +128,7 @@ export function exportOrdersCsv(filters = {}) {
     delivered: 'تم التوصيل',
     cancelled: 'ملغي',
   };
-  const { items: orders } = listOrders({ ...filters, page: 1, pageSize: 100000 });
+  const { items: orders } = await listOrders({ ...filters, page: 1, pageSize: 100000 });
   const header = [
     'رقم الطلب',
     'التاريخ',

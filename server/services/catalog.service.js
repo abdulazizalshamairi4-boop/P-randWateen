@@ -4,15 +4,15 @@ import { getPublicSettings } from './settings.service.js';
 /**
  * Builds a price quote from database prices only. Client prices are never trusted.
  */
-export function quoteItems(rawItems) {
-  const settings = getPublicSettings();
+export async function quoteItems(rawItems) {
+  const settings = await getPublicSettings();
   const merged = new Map();
   for (const item of rawItems) {
     const prev = merged.get(item.variantId) || 0;
     merged.set(item.variantId, Math.min(prev + item.qty, 99));
   }
   const variantIds = [...merged.keys()];
-  const rows = findVariantsForQuote(variantIds);
+  const rows = await findVariantsForQuote(variantIds);
   const byId = new Map(rows.map((r) => [r.id, r]));
 
   const items = [];

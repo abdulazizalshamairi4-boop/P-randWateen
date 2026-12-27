@@ -44,76 +44,76 @@ function autoSlug() {
   return `abaya-${crypto.randomBytes(3).toString('hex')}`;
 }
 
-function uniqueSlug(base, excludeId = null) {
+async function uniqueSlug(base, excludeId = null) {
   const root = base || autoSlug();
   let slug = root;
   let n = 2;
   // eslint-disable-next-line no-constant-condition
   while (true) {
-    const existing = findProductIdBySlug(slug);
+    const existing = await findProductIdBySlug(slug);
     if (!existing || existing.id === excludeId) return slug;
     slug = `${root}-${n}`;
     n += 1;
   }
 }
 
-function logAdmin(req, action, detail) {
-  addAuditLog({ action, detail: `${detail} by=${req.admin?.username || 'admin'}`, ip: req.ip });
+async function logAdmin(req, action, detail) {
+  await addAuditLog({ action, detail: `${detail} by=${req.admin?.username || 'admin'}`, ip: req.ip });
 }
 
 // ---------- Products ----------
 
 export const listProductsAdminHandler = asyncHandler(async (req, res) => {
-  res.json({ items: listAllProductsAdmin() });
+  res.json({ items: await listAllProductsAdmin() });
 });
 
 export const createProductHandler = asyncHandler(async (req, res) => {
   const data = req.validatedBody;
-  if (!findCategoryById(data.categoryId)) {
+  if (!(await findCategoryById(data.categoryId))) {
     throw new AppError(400, 'INVALID_CATEGORY', 'التصنيف المحدد غير موجود');
   }
-  if (data.collectionId != null && !findCollectionById(data.collectionId)) {
+  if (data.collectionId != null && !(await findCollectionById(data.collectionId))) {
     throw new AppError(400, 'INVALID_COLLECTION', 'المجموعة المحددة غير موجودة');
   }
-  const slug = uniqueSlug(data.slug || autoSlug());
-  const id = createProduct({ ...data, slug }, data.variants);
-  logAdmin(req, 'product_created', `id=${id} slug=${slug}`);
-  res.status(201).json({ product: findProductAdminById(id) });
+  const slug = await uniqueSlug(data.slug || autoSlug());
+  const id = await createProduct({ ...data, slug }, data.variants);
+  await logAdmin(req, 'product_created', `id=${id} slug=${slug}`);
+  res.status(201).json({ product: await findProductAdminById(id) });
 });
 
 export const updateProductHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
-  const existing = findProductAdminById(id);
+  const existing = await findProductAdminById(id);
   if (!existing) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'المنتج غير موجود');
   const data = req.validatedBody;
-  if (!findCategoryById(data.categoryId)) {
+  if (!(await findCategoryById(data.categoryId))) {
     throw new AppError(400, 'INVALID_CATEGORY', 'التصنيف المحدد غير موجود');
   }
-  if (data.collectionId != null && !findCollectionById(data.collectionId)) {
+  if (data.collectionId != null && !(await findCollectionById(data.collectionId))) {
     throw new AppError(400, 'INVALID_COLLECTION', 'المجموعة المحددة غير موجودة');
   }
-  const slug = uniqueSlug(data.slug || existing.slug, id);
-  updateProduct(id, { ...data, slug }, data.variants);
-  logAdmin(req, 'product_updated', `id=${id} slug=${slug}`);
-  res.json({ product: findProductAdminById(id) });
+  const slug = await uniqueSlug(data.slug || existing.slug, id);
+  await updateProduct(id, { ...data, slug }, data.variants);
+  await logAdmin(req, 'product_updated', `id=${id} slug=${slug}`);
+  res.json({ product: await findProductAdminById(id) });
 });
 
 export const deleteProductHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
-  const existing = findProductAdminById(id);
+  const existing = await findProductAdminById(id);
   if (!existing) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'المنتج غير موجود');
-  deactivateProduct(id);
-  logAdmin(req, 'product_hidden', `id=${id}`);
+  await deactivateProduct(id);
+  await logAdmin(req, 'product_hidden', `id=${id}`);
   res.json({ ok: true });
 });
 
 export const uploadProductImagesHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
-  const existing = findProductAdminById(id);
+  const existing = await findProductAdminById(id);
   if (!existing) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'المنتج غير موجود');
   const files = req.files || [];
   if (!files.length) throw new AppError(400, 'NO_FILES', 'لم يتم اختيار أي صورة');
-  const current = countProductImages(id);
+  const current = await countProductImages(id);
   if (current + files.length > MAX_IMAGES_PER_PRODUCT) {
     throw new AppError(400, 'TOO_MANY_IMAGES', `الحد الأقصى ${MAX_IMAGES_PER_PRODUCT} صورة للمنتج الواحد`);
   }
@@ -121,139 +121,139 @@ export const uploadProductImagesHandler = asyncHandler(async (req, res) => {
   try {
     for (const file of files) {
       // eslint-disable-next-line no-await-in-loop
-      const path = await processAndSaveImage(file.buffer);
-      saved.push(path);
-      addProductImage(id, path);
+      const imagePath = await processAndSaveImage(file.buffer);
+      saved.push(imagePath);
+      await addProductImage(id, imagePath);
     }
   } catch (err) {
     for (const p of saved) await removeUploadedFile(p);
     throw err;
   }
-  logAdmin(req, 'product_images_added', `id=${id} count=${saved.length}`);
-  res.status(201).json({ product: findProductAdminById(id) });
+  await logAdmin(req, 'product_images_added', `id=${id} count=${saved.length}`);
+  res.status(201).json({ product: await findProductAdminById(id) });
 });
 
 export const deleteProductImageHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
   const imageId = intQueryParam(req.params.imageId, 'معرّف الصورة');
-  const row = deleteProductImage(id, imageId);
+  const row = await deleteProductImage(id, imageId);
   if (!row) throw new AppError(404, 'IMAGE_NOT_FOUND', 'الصورة غير موجودة');
   await removeUploadedFile(row.path);
-  logAdmin(req, 'product_image_deleted', `product=${id} image=${imageId}`);
-  res.json({ product: findProductAdminById(id) });
+  await logAdmin(req, 'product_image_deleted', `product=${id} image=${imageId}`);
+  res.json({ product: await findProductAdminById(id) });
 });
 
 // ---------- Categories ----------
 
 export const listCategoriesAdminHandler = asyncHandler(async (req, res) => {
-  res.json({ items: listCategories() });
+  res.json({ items: await listCategories() });
 });
 
 export const createCategoryHandler = asyncHandler(async (req, res) => {
   const data = req.validatedBody;
-  if (findCategoryBySlug(data.slug)) {
+  if (await findCategoryBySlug(data.slug)) {
     throw new AppError(409, 'SLUG_TAKEN', 'هذا الرابط المختصر مستخدم لتصنيف آخر');
   }
-  const category = createCategory(data);
-  logAdmin(req, 'category_created', `id=${category.id}`);
+  const category = await createCategory(data);
+  await logAdmin(req, 'category_created', `id=${category.id}`);
   res.status(201).json({ category });
 });
 
 export const updateCategoryHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
-  const existing = findCategoryById(id);
+  const existing = await findCategoryById(id);
   if (!existing) throw new AppError(404, 'CATEGORY_NOT_FOUND', 'التصنيف غير موجود');
   const data = req.validatedBody;
-  const clash = findCategoryBySlug(data.slug);
+  const clash = await findCategoryBySlug(data.slug);
   if (clash && clash.id !== id) {
     throw new AppError(409, 'SLUG_TAKEN', 'هذا الرابط المختصر مستخدم لتصنيف آخر');
   }
-  const category = updateCategory(id, data);
-  logAdmin(req, 'category_updated', `id=${id}`);
+  const category = await updateCategory(id, data);
+  await logAdmin(req, 'category_updated', `id=${id}`);
   res.json({ category });
 });
 
 export const deleteCategoryHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
-  const existing = findCategoryById(id);
+  const existing = await findCategoryById(id);
   if (!existing) throw new AppError(404, 'CATEGORY_NOT_FOUND', 'التصنيف غير موجود');
-  if (countProductsInCategory(id) > 0) {
+  if ((await countProductsInCategory(id)) > 0) {
     throw new AppError(409, 'CATEGORY_IN_USE', 'لا يمكن حذف تصنيف يحتوي منتجات. انقلي المنتجات أولاً.');
   }
-  deleteCategory(id);
-  logAdmin(req, 'category_deleted', `id=${id}`);
+  await deleteCategory(id);
+  await logAdmin(req, 'category_deleted', `id=${id}`);
   res.json({ ok: true });
 });
 
 // ---------- Collections ----------
 
 export const listCollectionsAdminHandler = asyncHandler(async (req, res) => {
-  res.json({ items: listCollections() });
+  res.json({ items: await listCollections() });
 });
 
 export const createCollectionHandler = asyncHandler(async (req, res) => {
-  const collection = createCollection(req.validatedBody);
-  logAdmin(req, 'collection_created', `id=${collection.id}`);
+  const collection = await createCollection(req.validatedBody);
+  await logAdmin(req, 'collection_created', `id=${collection.id}`);
   res.status(201).json({ collection });
 });
 
 export const updateCollectionHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
-  if (!findCollectionById(id)) throw new AppError(404, 'COLLECTION_NOT_FOUND', 'المجموعة غير موجودة');
-  const collection = updateCollection(id, req.validatedBody);
-  logAdmin(req, 'collection_updated', `id=${id}`);
+  if (!(await findCollectionById(id))) throw new AppError(404, 'COLLECTION_NOT_FOUND', 'المجموعة غير موجودة');
+  const collection = await updateCollection(id, req.validatedBody);
+  await logAdmin(req, 'collection_updated', `id=${id}`);
   res.json({ collection });
 });
 
 export const deleteCollectionHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
-  if (!findCollectionById(id)) throw new AppError(404, 'COLLECTION_NOT_FOUND', 'المجموعة غير موجودة');
-  deleteCollection(id);
-  logAdmin(req, 'collection_deleted', `id=${id}`);
+  if (!(await findCollectionById(id))) throw new AppError(404, 'COLLECTION_NOT_FOUND', 'المجموعة غير موجودة');
+  await deleteCollection(id);
+  await logAdmin(req, 'collection_deleted', `id=${id}`);
   res.json({ ok: true });
 });
 
 export const uploadCollectionCoverHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
-  const existing = findCollectionById(id);
+  const existing = await findCollectionById(id);
   if (!existing) throw new AppError(404, 'COLLECTION_NOT_FOUND', 'المجموعة غير موجودة');
   const file = req.file;
   if (!file) throw new AppError(400, 'NO_FILES', 'لم يتم اختيار صورة');
   const coverImage = await processAndSaveImage(file.buffer);
-  const collection = updateCollection(id, {
+  const collection = await updateCollection(id, {
     title: existing.title,
     story: existing.story,
     coverImage,
     sort: existing.sort,
   });
-  logAdmin(req, 'collection_cover_updated', `id=${id}`);
+  await logAdmin(req, 'collection_cover_updated', `id=${id}`);
   res.json({ collection });
 });
 
 // ---------- Testimonials ----------
 
 export const listTestimonialsAdminHandler = asyncHandler(async (req, res) => {
-  res.json({ items: listAllTestimonials() });
+  res.json({ items: await listAllTestimonials() });
 });
 
 export const createTestimonialHandler = asyncHandler(async (req, res) => {
-  const testimonial = createTestimonial(req.validatedBody);
-  logAdmin(req, 'testimonial_created', `id=${testimonial.id}`);
+  const testimonial = await createTestimonial(req.validatedBody);
+  await logAdmin(req, 'testimonial_created', `id=${testimonial.id}`);
   res.status(201).json({ testimonial });
 });
 
 export const updateTestimonialHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
-  if (!findTestimonialById(id)) throw new AppError(404, 'TESTIMONIAL_NOT_FOUND', 'الرأي غير موجود');
-  const testimonial = updateTestimonial(id, req.validatedBody);
-  logAdmin(req, 'testimonial_updated', `id=${id}`);
+  if (!(await findTestimonialById(id))) throw new AppError(404, 'TESTIMONIAL_NOT_FOUND', 'الرأي غير موجود');
+  const testimonial = await updateTestimonial(id, req.validatedBody);
+  await logAdmin(req, 'testimonial_updated', `id=${id}`);
   res.json({ testimonial });
 });
 
 export const deleteTestimonialHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
-  if (!findTestimonialById(id)) throw new AppError(404, 'TESTIMONIAL_NOT_FOUND', 'الرأي غير موجود');
-  deleteTestimonial(id);
-  logAdmin(req, 'testimonial_deleted', `id=${id}`);
+  if (!(await findTestimonialById(id))) throw new AppError(404, 'TESTIMONIAL_NOT_FOUND', 'الرأي غير موجود');
+  await deleteTestimonial(id);
+  await logAdmin(req, 'testimonial_deleted', `id=${id}`);
   res.json({ ok: true });
 });

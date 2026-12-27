@@ -10,25 +10,25 @@ export const DEFAULT_SETTINGS = {
   announcement: 'توصيل لجميع المدن • الدفع عند الاستلام',
 };
 
-export function getAllSettings() {
-  const rows = getDb().prepare('SELECT key, value FROM settings').all();
+export async function getAllSettings() {
+  const rows = await getDb().prepare('SELECT key, value FROM settings').all();
   const result = { ...DEFAULT_SETTINGS };
   for (const row of rows) result[row.key] = row.value;
   return result;
 }
 
-export function setSettings(entries) {
+export async function setSettings(entries) {
   const db = getDb();
   const stmt = db.prepare(
     `INSERT INTO settings (key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
   );
-  const tx = db.transaction((obj) => {
+  const tx = db.transaction(async (obj) => {
     for (const [key, value] of Object.entries(obj)) {
       if (!(key in DEFAULT_SETTINGS)) continue;
-      stmt.run(key, String(value));
+      await stmt.run(key, String(value));
     }
   });
-  tx(entries);
+  await tx(entries);
   return getAllSettings();
 }

@@ -91,12 +91,12 @@ function checkLock(key, attempt) {
   }
 }
 
-function recordFailure(key, attempt, ip, detail) {
+async function recordFailure(key, attempt, ip, detail) {
   const now = Date.now();
   const failures = (attempt?.failures || 0) + 1;
   const locked = failures >= MAX_FAILURES;
-  saveLoginAttempt(key, locked ? 0 : failures, locked ? now + LOCK_MS : 0);
-  addAuditLog({ action: 'login_failed', detail: `${detail} attempts=${failures}`, ip });
+  await saveLoginAttempt(key, locked ? 0 : failures, locked ? now + LOCK_MS : 0);
+  await addAuditLog({ action: 'login_failed', detail: `${detail} attempts=${failures}`, ip });
   if (locked) {
     throw new AppError(429, 'ACCOUNT_LOCKED', 'تم إيقاف الدخول مؤقتاً لمدة 15 دقيقة بعد 5 محاولات فاشلة');
   }
@@ -119,47 +119,47 @@ export function publicUser(user) {
 
 export async function attemptLogin(identifier, password, ip) {
   const key = `a:${identifier.trim().toLowerCase()}`;
-  const attempt = getLoginAttempt(key);
+  const attempt = await getLoginAttempt(key);
   checkLock(key, attempt);
 
-  const admin = findAdminByIdentifier(identifier);
+  const admin = await findAdminByIdentifier(identifier);
   const passwordOk = admin ? await verifyPassword(admin.password_hash, password) : false;
   if (!admin || !passwordOk) {
-    recordFailure(key, attempt, ip, `admin=${key}`);
+    await recordFailure(key, attempt, ip, `admin=${key}`);
     throw new AppError(401, 'INVALID_CREDENTIALS', 'بيانات الدخول غير صحيحة');
   }
 
-  clearLoginAttempts(key);
-  addAuditLog({ action: 'login_password_ok', detail: `admin=${key}`, ip });
+  await clearLoginAttempts(key);
+  await addAuditLog({ action: 'login_password_ok', detail: `admin=${key}`, ip });
   return { admin };
 }
 
 export async function registerUser({ name, email, phone, password }, ip) {
   const cleanEmail = email.trim().toLowerCase();
-  if (findUserByEmail(cleanEmail)) {
+  if (await findUserByEmail(cleanEmail)) {
     throw new AppError(409, 'EMAIL_TAKEN', 'هذا البريد الإلكتروني مسجل مسبقاً. يمكنك تسجيل الدخول به.');
   }
   const passwordHash = await hashPassword(password);
-  const user = createUser({ name: name.trim(), email: cleanEmail, phone: phone?.trim() || null, passwordHash });
-  addAuditLog({ action: 'user_registered', detail: `user=${user.id}`, ip });
+  const user = await createUser({ name: name.trim(), email: cleanEmail, phone: phone?.trim() || null, passwordHash });
+  await addAuditLog({ action: 'user_registered', detail: `user=${user.id}`, ip });
   return publicUser(user);
 }
 
 export async function attemptUserLogin(email, password, ip) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const key = `u:${cleanEmail}`;
-  const attempt = getLoginAttempt(key);
+  const attempt = await getLoginAttempt(key);
   checkLock(key, attempt);
 
-  const user = findUserByEmail(cleanEmail);
+  const user = await findUserByEmail(cleanEmail);
   const passwordOk = user ? await verifyPassword(user.password_hash, password) : false;
   if (!user || !passwordOk) {
-    recordFailure(key, attempt, ip, `user=${key}`);
+    await recordFailure(key, attempt, ip, `user=${key}`);
     throw new AppError(401, 'INVALID_CREDENTIALS', 'البريد الإلكتروني أو كلمة المرور غير صحيحة');
   }
 
-  clearLoginAttempts(key);
-  addAuditLog({ action: 'user_login_ok', detail: `user=${user.id}`, ip });
+  await clearLoginAttempts(key);
+  await addAuditLog({ action: 'user_login_ok', detail: `user=${user.id}`, ip });
   return publicUser(user);
 }
 
@@ -168,7 +168,7 @@ export async function attemptUserLogin(email, password, ip) {
  * customers sign in with email and password.
  */
 export async function attemptUnifiedLogin(identifier, password, ip) {
-  if (findAdminByIdentifier(identifier)) {
+  if (await findAdminByIdentifier(identifier)) {
     const result = await attemptLogin(identifier, password, ip);
     return { type: 'admin', ...result };
   }
@@ -177,24 +177,24 @@ export async function attemptUnifiedLogin(identifier, password, ip) {
 }
 
 export async function changeUserProfile(userId, { name, phone }) {
-  const user = findUserById(userId);
+  const user = await findUserById(userId);
   if (!user) throw new AppError(401, 'UNAUTHENTICATED', 'الجلسة غير صالحة');
-  const updated = updateUserProfile(userId, { name: name.trim(), phone: phone?.trim() || null });
+  const updated = await updateUserProfile(userId, { name: name.trim(), phone: phone?.trim() || null });
   return publicUser(updated);
 }
 
 
 export async function changePassword(adminId, currentPassword, newPassword, ip) {
-  const admin = findAdminById(adminId);
+  const admin = await findAdminById(adminId);
   if (!admin) throw new AppError(401, 'UNAUTHENTICATED', 'الجلسة غير صالحة');
   const ok = await verifyPassword(admin.password_hash, currentPassword);
   if (!ok) throw new AppError(400, 'WRONG_PASSWORD', 'كلمة المرور الحالية غير صحيحة');
   const passwordHash = await hashPassword(newPassword);
-  updateAdminPassword(admin.id, passwordHash);
-  const version = bumpAdminAuthVersion(admin.id);
-  const updated = findAdminById(admin.id);
+  await updateAdminPassword(admin.id, passwordHash);
+  const version = await bumpAdminAuthVersion(admin.id);
+  const updated = await findAdminById(admin.id);
   const token = issueToken({ type: 'admin', id: updated.id, version });
-  addAuditLog({ action: 'password_changed', detail: `user=${admin.username}`, ip });
+  await addAuditLog({ action: 'password_changed', detail: `user=${admin.username}`, ip });
   return { ok: true, token };
 }
 
