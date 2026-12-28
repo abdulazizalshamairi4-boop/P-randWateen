@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { AppError, asyncHandler } from '../middleware/errors.js';
 import { intQueryParam } from '../middleware/validate.js';
-import { processAndSaveImage, removeUploadedFile } from '../middleware/upload.js';
+import { processAndSaveImage, removeUploadedFile, saveProductVideo } from '../middleware/upload.js';
 import {
   addProductImage,
   createProduct,
@@ -12,6 +12,7 @@ import {
   findProductIdBySlug,
   listAllProductsAdmin,
   updateProduct,
+  updateProductVideo,
 } from '../repositories/products.repo.js';
 import {
   countProductsInCategory,
@@ -76,7 +77,7 @@ export const createProductHandler = asyncHandler(async (req, res) => {
     throw new AppError(400, 'INVALID_COLLECTION', 'المجموعة المحددة غير موجودة');
   }
   const slug = await uniqueSlug(data.slug || autoSlug());
-  const id = await createProduct({ ...data, slug }, data.variants);
+  const id = await createProduct({ ...data, slug }, data.sizes);
   await logAdmin(req, 'product_created', `id=${id} slug=${slug}`);
   res.status(201).json({ product: await findProductAdminById(id) });
 });
@@ -93,7 +94,7 @@ export const updateProductHandler = asyncHandler(async (req, res) => {
     throw new AppError(400, 'INVALID_COLLECTION', 'المجموعة المحددة غير موجودة');
   }
   const slug = await uniqueSlug(data.slug || existing.slug, id);
-  await updateProduct(id, { ...data, slug }, data.variants);
+  await updateProduct(id, { ...data, slug }, data.sizes);
   await logAdmin(req, 'product_updated', `id=${id} slug=${slug}`);
   res.json({ product: await findProductAdminById(id) });
 });
@@ -140,6 +141,36 @@ export const deleteProductImageHandler = asyncHandler(async (req, res) => {
   if (!row) throw new AppError(404, 'IMAGE_NOT_FOUND', 'الصورة غير موجودة');
   await removeUploadedFile(row.path);
   await logAdmin(req, 'product_image_deleted', `product=${id} image=${imageId}`);
+  res.json({ product: await findProductAdminById(id) });
+});
+
+export const uploadProductVideoHandler = asyncHandler(async (req, res) => {
+  const id = intQueryParam(req.params.id);
+  const existing = await findProductAdminById(id);
+  if (!existing) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'المنتج غير موجود');
+  if (!req.file) throw new AppError(400, 'NO_FILES', 'لم يتم اختيار فيديو');
+
+  const saved = await saveProductVideo(req.file.buffer);
+  try {
+    await updateProductVideo(id, saved.path, req.body?.muted !== 'false');
+  } catch (err) {
+    await removeUploadedFile(saved.path);
+    throw err;
+  }
+  if (existing.video?.path) await removeUploadedFile(existing.video.path);
+  await logAdmin(req, 'product_video_updated', `id=${id}`);
+  res.json({ product: await findProductAdminById(id) });
+});
+
+export const deleteProductVideoHandler = asyncHandler(async (req, res) => {
+  const id = intQueryParam(req.params.id);
+  const existing = await findProductAdminById(id);
+  if (!existing) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'المنتج غير موجود');
+  if (existing.video?.path) {
+    await updateProductVideo(id, null, true);
+    await removeUploadedFile(existing.video.path);
+  }
+  await logAdmin(req, 'product_video_deleted', `id=${id}`);
   res.json({ product: await findProductAdminById(id) });
 });
 

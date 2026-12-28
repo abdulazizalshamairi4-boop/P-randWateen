@@ -12,10 +12,18 @@
 }
 .products-bar__row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
   padding-block: 0.75rem;
+}
+.products-bar__categories {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
 }
 .chips-scroll {
   display: flex;
@@ -25,14 +33,26 @@
   padding-block: 2px;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 0 0 auto;
+  width: 100%;
+  white-space: nowrap;
 }
 .chips-scroll::-webkit-scrollbar {
   display: none;
 }
 .chips-scroll .chip {
   flex-shrink: 0;
+}
+.offers-filter {
+  min-height: 36px;
+  padding-block: 0.42rem;
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+}
+.offers-filter[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-primary);
 }
 .products-bar__tools {
   display: flex;
@@ -149,9 +169,11 @@
     gap: 0.5rem;
     padding-block: 0.6rem;
   }
-  .chips-scroll {
+  .products-bar__categories {
     flex-basis: 100%;
     order: 3;
+  }
+  .chips-scroll {
     gap: 0.4rem;
   }
   .products-bar__tools {
@@ -202,6 +224,10 @@
   .chips-scroll .chip {
     padding: 0.34rem 0.85rem;
     font-size: 0.78rem;
+  }
+  .offers-filter {
+    min-height: 34px;
+    font-size: 0.8rem;
   }
   .filters-panel {
     gap: 0.75rem 1rem;

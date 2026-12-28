@@ -28,10 +28,10 @@ export const listProductsQuery = z.strictObject({
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'التصنيف غير صالح')
     .optional(),
   size: z.string().max(40).optional(),
-  color: z.string().max(40).optional(),
   q: z.string().max(80, 'نص البحث طويل جداً').optional(),
   sort: z.enum(['newest', 'price_asc', 'price_desc']).optional(),
   featured: z.enum(['0', '1', 'true', 'false']).optional(),
+  offers: z.enum(['0', '1', 'true', 'false']).optional(),
   ids: z
     .string()
     .regex(/^\d{1,10}(,\d{1,10}){0,59}$/, 'قائمة المعرفات غير صالحة')
@@ -130,20 +130,12 @@ export const passwordBody = z.strictObject({
 
 // ---------- Admin catalog ----------
 
-const variantSchema = z.strictObject({
-  id: z.coerce.number().int().positive().optional(),
-  size: z.string().trim().min(1, 'المقاس مطلوب').max(20),
-  color: z.string().trim().min(1, 'اللون مطلوب').max(30),
-  colorHex: z.preprocess(
-    emptyToNull,
-    z
-      .string()
-      .regex(/^#[0-9a-fA-F]{6}$/, 'اللون يجب أن يكون بصيغة #RRGGBB')
-      .nullable(),
-  ),
-  stock: z.coerce.number().int().min(0, 'المخزون لا يكون سالباً').max(100000),
-  isActive: z.boolean().optional().default(true),
-});
+const sizeSchema = z
+  .string()
+  .trim()
+  .min(1, 'المقاس مطلوب')
+  .max(20)
+  .regex(/^\d+(?:\/\d+)*$/, 'المقاس يجب أن يتكون من أرقام وفواصل / فقط');
 
 export const productBody = z
   .strictObject({
@@ -170,17 +162,22 @@ export const productBody = z
       z.coerce.number().int('سعر التخفيض يجب أن يكون رقماً صحيحاً').min(0).max(1_000_000_000).nullable(),
     ),
     isFeatured: z.boolean().optional().default(false),
+    isOffer: z.boolean().optional().default(false),
     isStory: z.boolean().optional(),
     isActive: z.boolean().optional().default(true),
-    variants: z.array(variantSchema).max(120).optional().default([]),
+    sizes: z.array(sizeSchema).min(1, 'أضيفي مقاساً واحداً على الأقل').max(120),
   })
   .refine((d) => d.salePrice == null || d.salePrice < d.price, {
     message: 'سعر التخفيض يجب أن يكون أقل من السعر الأصلي',
     path: ['salePrice'],
   })
-  .refine((d) => new Set(d.variants.map((v) => `${v.size}|${v.color}`)).size === d.variants.length, {
-    message: 'لا يمكن تكرار نفس المقاس واللون',
-    path: ['variants'],
+  .refine((d) => !d.isOffer || d.salePrice != null, {
+    message: 'منتج العروض يتطلب إدخال سعر التخفيض',
+    path: ['isOffer'],
+  })
+  .refine((d) => new Set(d.sizes).size === d.sizes.length, {
+    message: 'لا يمكن تكرار المقاس نفسه',
+    path: ['sizes'],
   });
 
 export const categoryBody = z.strictObject({

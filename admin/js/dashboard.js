@@ -1,4 +1,4 @@
-import { adminApi } from './api.js';
+import { adminApi, adminUpload } from './api.js';
 import { initAdminTheme } from './theme.js';
 import {
   h,
@@ -243,7 +243,6 @@ async function renderOverview() {
           {},
           h('th', {}, 'المنتج'),
           h('th', {}, 'المقاس'),
-          h('th', {}, 'اللون'),
           h('th', {}, 'الكمية'),
           h('th', {}, 'القيمة'),
         ),
@@ -258,39 +257,14 @@ async function renderOverview() {
                 {},
                 h('td', { class: 'cell-main' }, p.product_name),
                 h('td', {}, p.size),
-                h('td', {}, p.color),
                 h('td', {}, String(p.qty)),
                 h('td', {}, formatPrice(p.revenue, stats.currency)),
               ),
             )
-          : emptyRow(5, 'لا مبيعات بعد. ستظهر أكثر العبايات طلباً هنا.'),
+          : emptyRow(4, 'لا مبيعات بعد. ستظهر أكثر العبايات طلباً هنا.'),
       ),
     ),
   );
-
-  const lowStockList = stats.lowStock.length
-    ? h(
-        'ul',
-        { class: 'low-stock-list' },
-        stats.lowStock.map((item) =>
-          h(
-            'li',
-            { class: 'low-stock-item' },
-            h(
-              'div',
-              {},
-              h('strong', {}, item.product_name),
-              h('span', { class: 'meta' }, `مقاس ${item.size} • لون ${item.color}`),
-            ),
-            h(
-              'span',
-              { class: `badge ${item.stock === 0 ? 'badge--danger' : 'badge--warning'}` },
-              item.stock === 0 ? 'نفد' : `متبقٍ ${item.stock}`,
-            ),
-          ),
-        ),
-      )
-    : h('p', { class: 'muted' }, 'المخزون بحالة جيدة — لا توجد مقاسات منخفضة حالياً.');
 
   viewRoot.replaceChildren(
     h(
@@ -308,39 +282,78 @@ async function renderOverview() {
     ),
     h(
       'div',
-      { class: 'two-col' },
+      { class: 'panel panel--flush' },
       h(
         'div',
-        { class: 'panel panel--flush' },
+        { class: 'panel__head' },
+        h('h2', {}, 'الأكثر طلباً'),
         h(
-          'div',
-          { class: 'panel__head' },
-          h('h2', {}, 'الأكثر طلباً'),
-          h(
-            'button',
-            { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => renderOverview() },
-            'تحديث',
-          ),
+          'button',
+          { type: 'button', class: 'btn btn-ghost btn-sm', onclick: () => renderOverview() },
+          'تحديث',
         ),
-        topTable,
       ),
-      h(
-        'div',
-        { class: 'panel' },
-        h(
-          'div',
-          { class: 'panel__head' },
-          h('h2', {}, `تنبيه المخزون المنخفض (${stats.lowStockThreshold} أو أقل)`),
-          h(
-            'button',
-            { type: 'button', class: 'btn btn-soft btn-sm', onclick: () => setView('products') },
-            'إدارة المنتجات',
-          ),
-        ),
-        lowStockList,
-      ),
+      topTable,
     ),
   );
+}
+
+async function encodeMutedVideo(file) {
+  const objectUrl = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+  video.src = objectUrl;
+  let captured;
+  let videoOnly;
+  let recorder;
+  try {
+    await new Promise((resolve, reject) => {
+      video.addEventListener('loadedmetadata', resolve, { once: true });
+      video.addEventListener('error', () => reject(new Error('تعذر قراءة الفيديو المحدد')), { once: true });
+      video.load();
+    });
+    const capture = video.captureStream || video.mozCaptureStream;
+    if (!capture || typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+      throw new Error('إزالة الصوت غير مدعومة في هذا المتصفح. اختاري «مع صوت» أو استخدمي متصفحاً أحدث.');
+    }
+    captured = capture.call(video);
+    const tracks = captured.getVideoTracks();
+    if (!tracks.length) throw new Error('تعذر استخراج مسار الفيديو');
+    videoOnly = new MediaStream(tracks);
+    const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+      .find((type) => MediaRecorder.isTypeSupported(type));
+    if (!mimeType) throw new Error('لا يوجد ترميز فيديو WebM مدعوم في هذا المتصفح');
+
+    recorder = new MediaRecorder(videoOnly, { mimeType, videoBitsPerSecond: 1_200_000 });
+    const chunks = [];
+    const recorded = new Promise((resolve, reject) => {
+      recorder.addEventListener('dataavailable', (event) => {
+        if (event.data.size) chunks.push(event.data);
+      });
+      recorder.addEventListener('error', () => reject(new Error('تعذر ضغط الفيديو')), { once: true });
+      recorder.addEventListener('stop', () => resolve(new Blob(chunks, { type: recorder.mimeType })), { once: true });
+    });
+    recorder.start(500);
+    await video.play();
+    await new Promise((resolve, reject) => {
+      video.addEventListener('ended', resolve, { once: true });
+      video.addEventListener('error', () => reject(new Error('تعذر تحويل الفيديو')), { once: true });
+    });
+    if (recorder.state === 'recording') recorder.stop();
+    const output = await recorded;
+    if (!output.size) throw new Error('لم ينتج عن ضغط الفيديو ملف صالح');
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'product-video';
+    return new File([output], `${baseName}.webm`, { type: output.type });
+  } finally {
+    if (recorder?.state === 'recording') recorder.stop();
+    videoOnly?.getTracks().forEach((track) => track.stop());
+    captured?.getTracks().forEach((track) => track.stop());
+    video.pause();
+    video.removeAttribute('src');
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 /* =================== PRODUCTS =================== */
@@ -374,7 +387,7 @@ function drawProductsView() {
     h(
       'div',
       {},
-      h('p', { class: 'view-head__lead' }, 'أضيفي العبايات وعدّلي أسعارها ومقاساتها ومخزونها وصورها. الحذف هنا يُخفي المنتج من المتجر دون حذف طلباته.'),
+      h('p', { class: 'view-head__lead' }, 'أضيفي العبايات وعدّلي أسعارها ومقاساتها وصورها. الحذف هنا يُخفي المنتج من المتجر دون حذف طلباته.'),
     ),
     h(
       'div',
@@ -394,7 +407,6 @@ function drawProductsView() {
   );
 
   const rows = state.products.map((p) => {
-    const stock = p.variants.filter((v) => v.isActive).reduce((sum, v) => sum + v.stock, 0);
     const firstImage = p.images?.[0]?.path;
     return h(
       'tr',
@@ -434,13 +446,10 @@ function drawProductsView() {
       h(
         'td',
         {},
-        stock > 0
-          ? h('span', {}, String(stock))
-          : h('span', { class: 'badge badge--danger' }, 'نفد'),
         h(
           'span',
           { class: 'cell-sub' },
-          `${p.variants.filter((v) => v.isActive).length} مقاس/لون`,
+          `${p.variants.filter((v) => v.isActive).length} مقاس`,
         ),
       ),
       h(
@@ -519,7 +528,7 @@ function drawProductsView() {
           h('th', {}, 'المنتج'),
           h('th', {}, 'التصنيف'),
           h('th', {}, 'السعر'),
-          h('th', {}, 'المخزون'),
+          h('th', {}, 'المقاسات'),
           h('th', {}, 'مميز'),
           h('th', {}, 'الحالة'),
           h('th', {}, 'إجراءات'),
@@ -567,6 +576,7 @@ function openProductModal(product) {
   const careInput = textarea({ maxlength: '1000', rows: '2', placeholder: 'تعليمات العناية بالقماش' });
   careInput.value = product?.care || '';
   const featuredCheck = h('input', { type: 'checkbox', ...(product?.isFeatured ? { checked: true } : {}) });
+  const offerCheck = h('input', { type: 'checkbox', ...(product?.isOffer ? { checked: true } : {}) });
   const storyCheck = h('input', { type: 'checkbox', ...(product?.isStory ? { checked: true } : {}) });
   const activeCheck = h('input', { type: 'checkbox', ...(product?.isActive === false ? {} : { checked: true }) });
 
@@ -574,24 +584,17 @@ function openProductModal(product) {
   let variantRows = [];
 
   function addVariantRow(variant = {}) {
-    const sizeIn = input({ value: variant.size || '', placeholder: 'M', maxlength: '20', 'aria-label': 'المقاس' });
-    const colorIn = input({ value: variant.color || '', placeholder: 'وردي ترابي', maxlength: '30', 'aria-label': 'اللون' });
-    const hexIn = h('input', {
-      type: 'color',
-      class: 'input color-input',
-      value: variant.colorHex || '#8C4A5A',
-      'aria-label': 'لون تقريبي',
+    const sizeIn = input({
+      value: variant.size || '',
+      placeholder: '22/57',
+      maxlength: '20',
+      dir: 'ltr',
+      'aria-label': 'المقاس بالأرقام',
     });
-    const stockIn = input({ type: 'number', min: '0', step: '1', value: String(variant.stock ?? 0), 'aria-label': 'المخزون' });
-    const activeIn = h('input', { type: 'checkbox', ...(variant.isActive === false ? {} : { checked: true }) });
     const rowEl = h(
       'div',
       { class: 'variant-row' },
       sizeIn,
-      colorIn,
-      hexIn,
-      stockIn,
-      h('label', { class: 'checkbox' }, activeIn, 'مفعّل'),
       h('button', {
         type: 'button',
         class: 'mini-icon-btn mini-icon-btn--danger',
@@ -600,7 +603,7 @@ function openProductModal(product) {
         html: ICONS.trash,
       }),
     );
-    const row = { id: variant.id, rowEl, sizeIn, colorIn, hexIn, stockIn, activeIn };
+    const row = { id: variant.id, rowEl, sizeIn };
     rowEl.querySelector('button').addEventListener('click', () => {
       variantRows = variantRows.filter((r) => r !== row);
       rowEl.remove();
@@ -610,38 +613,45 @@ function openProductModal(product) {
   }
 
   if (product?.variants?.length) product.variants.forEach((v) => addVariantRow(v));
-  else addVariantRow({ size: 'M', color: '', stock: 5 });
+  else addVariantRow();
 
   const variantsSection = h(
     'div',
     { class: 'section-block' },
-    h('h3', {}, 'المقاسات والألوان والمخزون'),
-    h(
-      'div',
-      { class: 'variant-head' },
-      h('span', {}, 'المقاس'),
-      h('span', {}, 'اللون'),
-      h('span', {}, 'كود اللون'),
-      h('span', {}, 'المخزون'),
-      h('span', {}, 'مفعّل'),
-      h('span', {}),
-    ),
+    h('h3', {}, 'المقاسات الرقمية'),
     variantsBox,
     h(
       'button',
       { type: 'button', class: 'btn btn-soft btn-sm', onclick: () => addVariantRow({}) },
       h('span', { html: ICONS.plus }),
-      'إضافة مقاس / لون',
+      'إضافة مقاس',
     ),
-    h('span', { class: 'hint' }, 'لكل تركيبة مقاس ولون مخزون مستقل. المقاس الذي مخزونه 0 يظهر معطلاً للعميلة.'),
+    h('span', { class: 'hint' }, 'أدخلي المقاس بالأرقام، مثل 22/57 أو 24/58.'),
   );
 
   const imagesSection = h('div', { class: 'section-block' });
   const imagesSectionWrap = h('div', { class: 'section-block' }, imagesSection);
+  const videoSection = h('div', { class: 'section-block' });
   let pendingFiles = [];
+  let pendingVideo = null;
   let uploadingImages = false;
+  let uploadingVideo = false;
   const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+  const MAX_IMAGES_PER_PRODUCT = 12;
+  const VIDEO_TYPES = ['video/mp4', 'video/webm'];
+  const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+  const imageProgress = h('progress', { class: 'upload-progress', max: '100', value: '0', hidden: true, 'aria-label': 'تقدم رفع الصور' });
+  const imageProgressText = h('span', { class: 'hint', hidden: true });
+  const videoProgress = h('progress', { class: 'upload-progress', max: '100', value: '0', hidden: true, 'aria-label': 'تقدم رفع الفيديو' });
+  const videoProgressText = h('span', { class: 'hint', hidden: true });
+  const videoAudioSelect = select(
+    {},
+    [
+      { value: 'muted', label: 'رفع الفيديو بدون صوت (موصى به لتوفير التخزين)', selected: true },
+      { value: 'with-sound', label: 'مع صوت' },
+    ],
+  );
 
   async function uploadPendingImages(btn, { throwOnError = false, showSuccess = true, refresh = true } = {}) {
     if (uploadingImages || !pendingFiles.length) return;
@@ -650,12 +660,29 @@ function openProductModal(product) {
       return;
     }
     uploadingImages = true;
+    const activeImageInput = imagesSection.querySelector('input[type="file"]');
+    if (activeImageInput) activeImageInput.disabled = true;
     if (btn) setButtonLoading(btn, true, 'جارٍ الرفع…', 'رفع الصور المختارة');
-    const formData = new FormData();
-    pendingFiles.forEach((f) => formData.append('images', f));
+    imageProgress.hidden = false;
+    imageProgressText.hidden = false;
+    imageProgress.value = 0;
+    imageProgressText.textContent = 'جارٍ رفع الصور: 0٪';
+    const files = [...pendingFiles];
     try {
-      const res = await adminApi(`/api/admin/products/${editing.id}/images`, { method: 'POST', body: formData });
-      editing = res.product;
+      for (const [index, file] of files.entries()) {
+        const formData = new FormData();
+        formData.append('images', file);
+        const res = await adminUpload(
+          `/api/admin/products/${editing.id}/images`,
+          formData,
+          (percent) => {
+            imageProgress.value = percent;
+            imageProgressText.textContent = `جارٍ رفع الصورة ${index + 1} من ${files.length}: ${percent}٪`;
+          },
+        );
+        editing = res.product;
+        pendingFiles = files.slice(index + 1);
+      }
       pendingFiles = [];
       if (showSuccess) showToast('تم رفع الصور بنجاح');
       if (refresh) refreshProductsBackdrop();
@@ -664,8 +691,60 @@ function openProductModal(product) {
       showToast(err?.message || 'تعذر رفع الصور', 'error');
     } finally {
       uploadingImages = false;
+      imageProgress.hidden = true;
+      imageProgressText.hidden = true;
       if (btn) setButtonLoading(btn, false, 'جارٍ الرفع…', 'رفع الصور المختارة');
       renderImagesSection();
+    }
+  }
+
+  async function uploadPendingVideo({ throwOnError = false, showSuccess = true, refresh = true } = {}) {
+    if (uploadingVideo || !pendingVideo) return;
+    if (!editing) {
+      const error = new Error('احفظي المنتج أولاً، وسيُرفع الفيديو بعد الحفظ');
+      if (throwOnError) throw error;
+      showToast(error.message, 'error');
+      return;
+    }
+
+    uploadingVideo = true;
+    videoSection.querySelectorAll('input, select, button').forEach((control) => {
+      control.disabled = true;
+    });
+    videoProgress.hidden = false;
+    videoProgressText.hidden = false;
+    videoProgress.value = 0;
+    const removeAudio = videoAudioSelect.value === 'muted';
+    videoProgressText.textContent = removeAudio ? 'جارٍ إزالة الصوت وضغط الفيديو…' : 'جارٍ تجهيز الفيديو…';
+    try {
+      const file = removeAudio ? await encodeMutedVideo(pendingVideo) : pendingVideo;
+      if (file.size > MAX_VIDEO_BYTES) {
+        throw new Error('حجم الفيديو بعد التجهيز يتجاوز الحد المسموح (50 ميجابايت)');
+      }
+      const formData = new FormData();
+      formData.append('video', file);
+      formData.append('muted', String(removeAudio));
+      videoProgressText.textContent = 'جارٍ رفع الفيديو: 0٪';
+      const res = await adminUpload(
+        `/api/admin/products/${editing.id}/video`,
+        formData,
+        (percent) => {
+          videoProgress.value = percent;
+          videoProgressText.textContent = `جارٍ رفع الفيديو: ${percent}٪`;
+        },
+      );
+      editing = res.product;
+      pendingVideo = null;
+      if (showSuccess) showToast('تم رفع الفيديو بنجاح');
+      if (refresh) refreshProductsBackdrop();
+    } catch (err) {
+      if (throwOnError) throw err;
+      showToast(err?.message || 'تعذر رفع الفيديو', 'error');
+    } finally {
+      uploadingVideo = false;
+      videoProgress.hidden = true;
+      videoProgressText.hidden = true;
+      renderVideoSection();
     }
   }
 
@@ -713,6 +792,7 @@ function openProductModal(product) {
       type: 'file',
       accept: 'image/jpeg,image/png,image/webp',
       multiple: true,
+      disabled: uploadingImages,
       'aria-label': 'اختيار صور من الجهاز',
       onchange: (event) => {
         const picked = [...event.target.files];
@@ -722,6 +802,9 @@ function openProductModal(product) {
           pendingFiles = [];
         } else if (picked.some((f) => f.size > MAX_IMAGE_BYTES)) {
           showToast('حجم الصورة يتجاوز الحد المسموح (5 ميجابايت)', 'error');
+          pendingFiles = [];
+        } else if ((editing?.images?.length || 0) + picked.length > MAX_IMAGES_PER_PRODUCT) {
+          showToast(`الحد الأقصى ${MAX_IMAGES_PER_PRODUCT} صورة للمنتج الواحد`, 'error');
           pendingFiles = [];
         } else {
           pendingFiles = picked;
@@ -754,11 +837,91 @@ function openProductModal(product) {
           )
         : null,
       h('div', { class: 'upload-row' }, fileInput, uploadBtn),
+      imageProgress,
+      imageProgressText,
       h(
         'span',
         { class: 'hint' },
         'JPEG أو PNG أو WebP، حتى 5 ميجابايت للصورة. تُحوَّل الصور تلقائياً إلى WebP، والصورة الأولى هي الرئيسية في البطاقة.',
       ),
+    );
+  }
+
+  function renderVideoSection() {
+    const video = editing?.video;
+    const fileInput = h('input', {
+      type: 'file',
+      accept: 'video/mp4,video/webm',
+      disabled: uploadingVideo,
+      'aria-label': 'اختيار فيديو المنتج',
+      onchange: (event) => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        if (!VIDEO_TYPES.includes(file.type)) {
+          pendingVideo = null;
+          showToast('الفيديوهات المسموحة: MP4 أو WebM فقط', 'error');
+        } else if (file.size > MAX_VIDEO_BYTES) {
+          pendingVideo = null;
+          showToast('حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)', 'error');
+        } else {
+          pendingVideo = file;
+        }
+        renderVideoSection();
+      },
+    });
+    const videoPreview = video
+      ? h('video', {
+          class: 'admin-video-preview',
+          src: video.path,
+          controls: true,
+          playsinline: true,
+          muted: video.muted,
+          preload: 'metadata',
+        })
+      : h('p', { class: 'hint' }, 'اختياري: أضيفي فيديو للمنتج بصيغة MP4 أو WebM.');
+    const removeButton = video
+      ? h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn btn-ghost btn-sm',
+            disabled: uploadingVideo,
+            onclick: async () => {
+              try {
+                const res = await adminApi(`/api/admin/products/${editing.id}/video`, { method: 'DELETE' });
+                editing = res.product;
+                showToast('تم حذف الفيديو');
+                renderVideoSection();
+                refreshProductsBackdrop();
+              } catch (err) {
+                showToast(err?.message || 'تعذر حذف الفيديو', 'error');
+              }
+            },
+          },
+          'حذف الفيديو',
+        )
+      : null;
+    const uploadButton = h(
+      'button',
+      {
+        type: 'button',
+        class: 'btn btn-outline btn-sm',
+        disabled: uploadingVideo || !pendingVideo || !editing,
+        onclick: () => uploadPendingVideo(),
+      },
+      uploadingVideo ? 'جارٍ تجهيز الفيديو ورفعه…' : 'رفع الفيديو',
+    );
+    videoAudioSelect.disabled = uploadingVideo;
+    videoSection.replaceChildren(
+      h('h3', {}, 'فيديو المنتج'),
+      videoPreview,
+      videoAudioSelect,
+      fileInput,
+      pendingVideo ? h('span', { class: 'hint' }, `الفيديو المحدد: ${pendingVideo.name}`) : null,
+      !editing && pendingVideo ? h('span', { class: 'hint' }, 'سيُرفع الفيديو بعد حفظ المنتج.') : null,
+      h('div', { class: 'upload-row' }, uploadButton, removeButton),
+      videoProgress,
+      videoProgressText,
     );
   }
 
@@ -793,16 +956,10 @@ function openProductModal(product) {
       price: Number(priceInput.value),
       salePrice: saleInput.value === '' ? null : Number(saleInput.value),
       isFeatured: featuredCheck.checked,
+      isOffer: offerCheck.checked,
       isStory: storyCheck.checked,
       isActive: activeCheck.checked,
-      variants: variantRows.map((r) => ({
-        ...(r.id ? { id: r.id } : {}),
-        size: r.sizeIn.value.trim(),
-        color: r.colorIn.value.trim(),
-        colorHex: r.hexIn.value || null,
-        stock: Number(r.stockIn.value),
-        isActive: r.activeIn.checked,
-      })),
+      sizes: variantRows.map((r) => r.sizeIn.value.trim()).filter(Boolean),
     };
     return payload;
   }
@@ -813,10 +970,12 @@ function openProductModal(product) {
     if (!payload.name || payload.name.length < 2) return modalError('اسم المنتج قصير جداً');
     if (!Number.isFinite(payload.price) || payload.price < 0) return modalError('أدخلي سعراً صحيحاً');
     if (payload.salePrice != null && !(payload.salePrice < payload.price)) return modalError('سعر التخفيض يجب أن يكون أقل من السعر الأصلي');
-    for (const v of payload.variants) {
-      if (!v.size || !v.color) return modalError('لكل صف في المقاسات يجب إدخال المقاس واللون (أو احذفي الصف الفارغ)');
-      if (!Number.isFinite(v.stock) || v.stock < 0) return modalError('المخزون يجب أن يكون رقماً صحيحاً غير سالب');
+    if (payload.isOffer && payload.salePrice == null) return modalError('أدخلي سعر التخفيض قبل تفعيل العروض');
+    if (!payload.sizes.length) return modalError('أضيفي مقاساً رقمياً واحداً على الأقل');
+    if (payload.sizes.some((size) => !/^\d+(?:\/\d+)*$/.test(size))) {
+      return modalError('اكتبي المقاس بالأرقام والفاصل / فقط، مثل 22/57');
     }
+    if (new Set(payload.sizes).size !== payload.sizes.length) return modalError('لا يمكن تكرار المقاس نفسه');
     const isNew = !editing;
     let closeAfterSave = false;
     saving = true;
@@ -833,6 +992,9 @@ function openProductModal(product) {
       renderImagesSection();
       if (pendingFiles.length) {
         await uploadPendingImages(null, { throwOnError: true, showSuccess: false, refresh: false });
+      }
+      if (pendingVideo) {
+        await uploadPendingVideo({ throwOnError: true, showSuccess: false, refresh: false });
       }
       closeAfterSave = true;
     } catch (err) {
@@ -860,6 +1022,7 @@ function openProductModal(product) {
   }
 
   renderImagesSection();
+  renderVideoSection();
 
   const content = h(
     'div',
@@ -873,7 +1036,7 @@ function openProductModal(product) {
       field('المجموعة (الفصل)', collectionSelect),
       field('السعر (بالعملة الحالية)', priceInput, { hint: 'رقم صحيح دون كسور' }),
       field('سعر التخفيض (اختياري)', saleInput, {
-        hint: 'اتركيه فارغاً إذا لم يكن هناك خصم. تظهر شارة الخصم في بطاقة المنتج ضمن تصنيف «عروض» فقط.',
+        hint: 'اتركيه فارغاً إذا لم يكن هناك تخفيض. يجب إدخال سعر تخفيض لتفعيل العرض.',
       }),
       field('القماش', fabricInput, { span2: true }),
       field('الوصف', descriptionInput, { span2: true }),
@@ -887,18 +1050,20 @@ function openProductModal(product) {
       'div',
       { class: 'inline-actions' },
       h('label', { class: 'checkbox' }, featuredCheck, 'منتج مميز (يظهر في المجموعة المميزة)'),
+      h('label', { class: 'checkbox' }, offerCheck, 'إظهار المنتج في عروض وتخفيضات'),
       h('label', { class: 'checkbox' }, storyCheck, 'صورة المنتج في حكايتنا (يحل محل الاختيار السابق)'),
       h('label', { class: 'checkbox' }, activeCheck, 'ظاهر في المتجر'),
     ),
     variantsSection,
     imagesSectionWrap,
+    videoSection,
   );
 
   const modal = openModal({
     title: product ? `تعديل: ${product.name}` : 'إضافة منتج جديد',
     content,
     size: 'lg',
-    canClose: () => !saving,
+    canClose: () => !saving && !uploadingImages && !uploadingVideo,
     footer: [
       h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => modal.close() }, 'إغلاق'),
       saveBtn,
@@ -931,7 +1096,7 @@ async function renderOrders() {
     'تصدير CSV',
   );
 
-  const tbody = h('tbody', {}, emptyRow(8, 'جارٍ تحميل الطلبات…'));
+  const tbody = h('tbody', {}, emptyRow(7, 'جارٍ تحميل الطلبات…'));
   const pagination = h('div', { class: 'pagination' });
 
   function syncExportHref() {
@@ -963,7 +1128,6 @@ async function renderOrders() {
           h('th', {}, 'الإجمالي'),
           h('th', {}, 'الحالة'),
           h('th', {}, 'العناصر'),
-          h('th', {}, 'المخزون'),
         ),
       ),
       tbody,
@@ -974,7 +1138,7 @@ async function renderOrders() {
     h(
       'div',
       { class: 'view-head' },
-      h('p', { class: 'view-head__lead' }, 'اختر حالة الطلب: تم الشراء، جاري التوصيل، تم التوصيل أو ملغي. يُخصم المخزون عند أول حالة بعد «جديد»، ويُعاد مرة واحدة عند الإلغاء.'),
+      h('p', { class: 'view-head__lead' }, 'حدّثي حالة الطلب بعد الاتفاق مع العميلة عبر واتساب. لا يوجد خصم أو تتبع للمخزون.'),
       h(
         'div',
         { class: 'view-head__actions' },
@@ -1042,7 +1206,7 @@ async function loadOrders() {
   if (state.orders.page > 1) params.set('page', String(state.orders.page));
   refs.syncExportHref();
 
-  tbody.replaceChildren(emptyRow(8, 'جارٍ تحميل الطلبات…'));
+  tbody.replaceChildren(emptyRow(7, 'جارٍ تحميل الطلبات…'));
   try {
     const data = await adminApi(`/api/admin/orders${params.toString() ? `?${params}` : ''}`);
     state.orders.items = data.items;
@@ -1052,7 +1216,7 @@ async function loadOrders() {
     drawOrdersRows();
     drawOrdersPagination();
   } catch (err) {
-    tbody.replaceChildren(emptyRow(8, err?.message || 'تعذر تحميل الطلبات'));
+    tbody.replaceChildren(emptyRow(7, err?.message || 'تعذر تحميل الطلبات'));
   }
 }
 
@@ -1062,7 +1226,7 @@ function drawOrdersRows() {
   const { tbody } = refs;
   const orders = state.orders.items;
   if (!orders.length) {
-    tbody.replaceChildren(emptyRow(8, 'لا توجد طلبات مطابقة. ستظهر طلبات العميلات هنا فور وصولها.'));
+    tbody.replaceChildren(emptyRow(7, 'لا توجد طلبات مطابقة. ستظهر طلبات العميلات هنا فور وصولها.'));
     return;
   }
 
@@ -1102,7 +1266,7 @@ function drawOrdersRows() {
           h(
             'li',
             {},
-            h('span', {}, `${it.product_name} (${it.size}/${it.color}) ×${it.qty}`),
+            h('span', {}, `${it.product_name} (${it.size}) ×${it.qty}`),
             h('span', {}, formatPrice(it.unit_price * it.qty, order.currency)),
           ),
         ),
@@ -1129,13 +1293,6 @@ function drawOrdersRows() {
       h('td', { class: 'cell-main' }, formatPrice(order.total, order.currency)),
       h('td', {}, statusSelect),
       h('td', {}, itemsList),
-      h(
-        'td',
-        {},
-        order.stock_deducted
-          ? h('span', { class: 'badge badge--success' }, 'مخصوم')
-          : h('span', { class: 'badge' }, 'غير مخصوم'),
-      ),
     );
   });
   tbody.replaceChildren(...rows);

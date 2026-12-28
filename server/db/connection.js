@@ -294,6 +294,29 @@ async function migrate(database) {
   if (!(await hasColumn(database, 'products', 'is_story'))) {
     await database.exec('ALTER TABLE products ADD COLUMN is_story INTEGER NOT NULL DEFAULT 0');
   }
+  const hasOfferColumn = await hasColumn(database, 'products', 'is_offer');
+  if (!hasOfferColumn) {
+    await database.exec('ALTER TABLE products ADD COLUMN is_offer INTEGER NOT NULL DEFAULT 0');
+    await database.exec('UPDATE products SET is_offer = 1 WHERE sale_price IS NOT NULL');
+  }
+  if (!(await hasColumn(database, 'products', 'video_path'))) {
+    await database.exec('ALTER TABLE products ADD COLUMN video_path TEXT');
+  }
+  if (!(await hasColumn(database, 'products', 'video_muted'))) {
+    await database.exec('ALTER TABLE products ADD COLUMN video_muted INTEGER NOT NULL DEFAULT 1');
+  }
+  // Keep the old variant rows for historical order references; expose only numeric sizes without inventory fields.
+  await database.exec(`
+    INSERT OR IGNORE INTO product_variants (product_id, size, color, color_hex, stock, is_active)
+    SELECT DISTINCT product_id, size, '', NULL, 0, 1
+    FROM product_variants
+    WHERE is_active = 1
+      AND trim(size) != ''
+      AND size NOT GLOB '*[^0-9/]*'
+      AND size NOT GLOB '/*'
+      AND size NOT GLOB '*/'
+      AND size NOT GLOB '*//*'
+  `);
   await database.exec(`CREATE TABLE IF NOT EXISTS revoked_tokens (
     jti TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL

@@ -144,10 +144,6 @@ export async function updateOrderStatus(id, status) {
   return res.changes > 0;
 }
 
-export async function setStockDeducted(id, flag) {
-  await getDb().prepare('UPDATE orders SET stock_deducted = ? WHERE id = ?').run(flag ? 1 : 0, id);
-}
-
 export async function getStats() {
   const db = getDb();
   const todayRow = await db
@@ -169,11 +165,11 @@ export async function getStats() {
     .get();
   const topProducts = await db
     .prepare(
-      `SELECT oi.product_name, oi.size, oi.color, SUM(oi.qty) AS qty, SUM(oi.qty * oi.unit_price) AS revenue
+      `SELECT oi.product_name, oi.size, SUM(oi.qty) AS qty, SUM(oi.qty * oi.unit_price) AS revenue
        FROM order_items oi
        JOIN orders o ON o.id = oi.order_id
        WHERE o.status != 'cancelled'
-       GROUP BY oi.product_name, oi.size, oi.color
+       GROUP BY oi.product_name, oi.size
        ORDER BY qty DESC, revenue DESC
        LIMIT 5`,
     )

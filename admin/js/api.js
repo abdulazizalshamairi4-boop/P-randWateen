@@ -88,3 +88,43 @@ export async function adminApi(path, { method = 'GET', body, retry = true } = {}
   }
   return data;
 }
+
+export function adminUpload(path, formData, onProgress = () => {}) {
+  const headers = { Accept: 'application/json' };
+  const token = storedToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', path);
+    xhr.withCredentials = true;
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+
+    xhr.upload.addEventListener('progress', (event) => {
+      if (event.lengthComputable) onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+    });
+    xhr.upload.addEventListener('load', () => onProgress(100));
+    xhr.addEventListener('error', () => reject(new AdminApiError(0, 'NETWORK_ERROR', NETWORK_MESSAGE)));
+    xhr.addEventListener('abort', () => reject(new AdminApiError(0, 'UPLOAD_ABORTED', 'تم إلغاء الرفع')));
+    xhr.addEventListener('load', () => {
+      let data = null;
+      try {
+        data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        data = null;
+      }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        const response = { status: xhr.status };
+        handleAuthFailure(response, data);
+        reject(new AdminApiError(
+          xhr.status,
+          data?.error?.code || 'ERROR',
+          data?.error?.message || 'تعذر رفع الملف',
+        ));
+        return;
+      }
+      resolve(data);
+    });
+    xhr.send(formData);
+  });
+}

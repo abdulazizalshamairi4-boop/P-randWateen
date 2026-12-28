@@ -1,7 +1,7 @@
 import { AppError, asyncHandler } from '../middleware/errors.js';
 import { intQueryParam } from '../middleware/validate.js';
 import { addAuditLog } from '../repositories/admins.repo.js';
-import { countActiveProducts, listLowStock } from '../repositories/products.repo.js';
+import { countActiveProducts } from '../repositories/products.repo.js';
 import { exportOrdersCsv, updateOrderStatus } from '../services/orders.service.js';
 import { findOrderById, getStats, listOrders } from '../repositories/orders.repo.js';
 import { getAdminSettings, updateSettings } from '../services/settings.service.js';
@@ -51,17 +51,14 @@ export const exportOrdersCsvHandler = asyncHandler(async (req, res) => {
 });
 
 export const statsHandler = asyncHandler(async (req, res) => {
-  const [settings, stats, activeProducts, lowStock] = await Promise.all([
+  const [settings, stats, activeProducts] = await Promise.all([
     getAdminSettings(),
     getStats(),
     countActiveProducts(),
-    listLowStock(3),
   ]);
   res.json({
     ...stats,
     activeProducts,
-    lowStock,
-    lowStockThreshold: 3,
     currency: settings.currency,
   });
 });

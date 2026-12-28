@@ -3,15 +3,6 @@ import { isFavorite, toggleFavorite } from '../favorites.js';
 import { showToast } from '../toast.js';
 import { prefersReducedMotion } from '../theme.js';
 
-const BADGE_LABELS = { soldout: 'نفد' };
-
-/** Offers are shown only in the category named «عروض». */
-export function isOffersCategory(category) {
-  const name = String(category?.name || '').trim();
-  const slug = String(category?.slug || '').trim().toLowerCase();
-  return name === 'عروض' || ['offers', 'orood', 'offer', 'sales'].includes(slug);
-}
-
 const TILT_MAX = 8;
 
 /** Adds a light 3D tilt (max 8deg) for fine pointers only. */
@@ -52,13 +43,11 @@ export function createProductCard(product, { currency = 'ر.ي', showFavorite = 
   const images = product.images || [];
   const front = images[0] || '/favicon.svg';
   const back = images[1] || front;
-  const soldOut = !product.inStock;
   const hasSale = product.salePrice != null;
   const finalPrice = hasSale ? product.salePrice : product.price;
-  const showSaleTag = hasSale && isOffersCategory(product.category);
+  const showSaleTag = hasSale && product.isOffer;
   const salePercent =
     showSaleTag && product.price > 0 ? Math.round((1 - product.salePrice / product.price) * 100) : 0;
-  const soldOutBadge = product.badge === 'soldout';
 
   const media = h(
     'a',
@@ -113,25 +102,10 @@ export function createProductCard(product, { currency = 'ر.ي', showFavorite = 
     });
   }
 
-  const swatches =
-    product.colors?.length > 0
-      ? h(
-          'div',
-          { class: 'swatches', 'aria-hidden': 'true' },
-          product.colors.slice(0, 5).map((c) =>
-            h('span', {
-              class: 'swatch-dot',
-              style: { backgroundColor: c.colorHex || 'var(--soft)' },
-              title: c.color,
-            }),
-          ),
-        )
-      : null;
-
   const card = h(
     'article',
     {
-      class: `product-card${soldOut ? ' product-card--soldout' : ''}`,
+      class: 'product-card',
       dataset: { productId: String(product.id) },
     },
     media,
@@ -142,7 +116,6 @@ export function createProductCard(product, { currency = 'ر.ي', showFavorite = 
           salePercent > 0 ? `خصم ${salePercent}%` : 'خصم',
         )
       : null,
-    soldOutBadge ? h('span', { class: 'product-badge product-badge--soldout' }, BADGE_LABELS.soldout) : null,
     favBtn,
     h(
       'div',
@@ -163,7 +136,6 @@ export function createProductCard(product, { currency = 'ر.ي', showFavorite = 
         h('span', { class: `price-now${hasSale ? ' price-now--sale' : ''}` }, formatPrice(finalPrice, currency)),
         hasSale ? h('span', { class: 'price-old' }, formatPrice(product.price, currency)) : null,
       ),
-      swatches,
     ),
   );
 

@@ -256,7 +256,7 @@ function buildOrderCard(order) {
               'div',
               {},
               item.product_name,
-              h('span', { class: 'order-item__meta' }, `مقاس ${item.size} • لون ${item.color} • الكمية ${item.qty}`),
+              h('span', { class: 'order-item__meta' }, `مقاس ${item.size} • الكمية ${item.qty}`),
             ),
             h('span', { class: 'order-item__price' }, formatPrice(item.unit_price * item.qty, order.currency)),
           ),

@@ -154,6 +154,8 @@ test('public catalog API returns products, categories, collections, settings', a
   const detail = await client.request('GET', '/api/products/ward-al-dimashq');
   assert.equal(detail.status, 200);
   assert.ok(detail.data.product.variants.length > 0);
+  assert.ok(detail.data.product.sizes.every((item) => /^\d+(?:\/\d+)*$/.test(item.size)));
+  assert.equal('colors' in detail.data.product, false);
   assert.ok(Array.isArray(detail.data.related));
 
   const cats = await client.request('GET', '/api/categories');
@@ -269,11 +271,9 @@ test('admin can create, update, hide and re-expose a product; it appears immedia
       price: 30000,
       salePrice: 28000,
       isFeatured: false,
+      isOffer: true,
       isActive: true,
-      variants: [
-        { size: 'M', color: 'أزرق تجريبي', colorHex: '#123456', stock: 2, isActive: true },
-        { size: 'L', color: 'أزرق تجريبي', colorHex: '#123456', stock: 0, isActive: true },
-      ],
+      sizes: ['22/57', '24/58'],
     },
   });
   assert.equal(create.status, 201, JSON.stringify(create.data));
@@ -283,8 +283,23 @@ test('admin can create, update, hide and re-expose a product; it appears immedia
   const pub = await new Client().request('GET', '/api/products/test-quality-abaya');
   assert.equal(pub.status, 200);
   assert.equal(pub.data.product.salePrice, 28000);
-  const m = pub.data.product.variants.find((v) => v.size === 'M');
-  assert.equal(m.stock, 2);
+  assert.deepEqual(pub.data.product.sizes.map((item) => item.size), ['22/57', '24/58']);
+  assert.equal(pub.data.product.isOffer, true);
+  assert.equal('colors' in pub.data.product, false);
+  const offers = await new Client().request('GET', '/api/products?offers=1');
+  assert.ok(offers.data.items.some((item) => item.id === testProduct.id));
+
+  const letterSize = await admin.request('POST', '/api/admin/products', {
+    body: {
+      name: 'مقاس غير رقمي',
+      categoryId: 1,
+      collectionId: null,
+      price: 100,
+      salePrice: null,
+      sizes: ['M'],
+    },
+  });
+  assert.equal(letterSize.status, 400);
 
   // invalid price / sale price / category / extra fields
   const badSale = await admin.request('PUT', `/api/admin/products/${testProduct.id}`, {
@@ -300,7 +315,7 @@ test('admin can create, update, hide and re-expose a product; it appears immedia
       salePrice: 200,
       isFeatured: false,
       isActive: true,
-      variants: [],
+      sizes: ['22/57'],
     },
   });
   assert.equal(badSale.status, 400);
@@ -312,7 +327,7 @@ test('admin can create, update, hide and re-expose a product; it appears immedia
       collectionId: null,
       price: 100,
       salePrice: null,
-      variants: [],
+      sizes: ['22/57'],
     },
   });
   assert.equal(badCat.status, 400);
@@ -337,14 +352,8 @@ test('admin can create, update, hide and re-expose a product; it appears immedia
       isFeatured: true,
       isStory: true,
       isActive: true,
-      variants: testProduct.variants.map((v) => ({
-        id: v.id,
-        size: v.size,
-        color: v.color,
-        colorHex: v.colorHex,
-        stock: v.stock,
-        isActive: true,
-      })),
+      isOffer: false,
+      sizes: testProduct.variants.map((v) => v.size),
     },
   });
   assert.equal(edit.status, 200);
@@ -360,9 +369,10 @@ test('image upload accepts real images, rejects fake files, and deletes images',
   const png = fs.readFileSync(path.join(rootDir, 'seed-assets', 'p1.jpg')); // PNG content
   const form = new FormData();
   form.append('images', new Blob([png], { type: 'image/png' }), 'sample.png');
+  form.append('images', new Blob([png], { type: 'image/png' }), 'sample-second.png');
   const upload = await admin.request('POST', `/api/admin/products/${testProduct.id}/images`, { body: form });
   assert.equal(upload.status, 201, JSON.stringify(upload.data));
-  assert.equal(upload.data.product.images.length, 1);
+  assert.equal(upload.data.product.images.length, 2);
   const imageId = upload.data.product.images[0].id;
   assert.match(upload.data.product.images[0].path, /^\/uploads\/[a-f0-9]{32}\.webp$/);
   let publicSettings = (await new Client().request('GET', '/api/settings/public')).data;
@@ -377,9 +387,20 @@ test('image upload accepts real images, rejects fake files, and deletes images',
   assert.equal(fake.status, 400);
   assert.equal(fake.data.error.code, 'INVALID_FILE_TYPE');
 
+  const fakeVideoForm = new FormData();
+  fakeVideoForm.append('video', new Blob(['not a video'], { type: 'video/mp4' }), 'fake.mp4');
+  fakeVideoForm.append('muted', 'true');
+  const fakeVideo = await admin.request('POST', `/api/admin/products/${testProduct.id}/video`, { body: fakeVideoForm });
+  assert.equal(fakeVideo.status, 400);
+  assert.equal(fakeVideo.data.error.code, 'INVALID_FILE_TYPE');
+
   const del = await admin.request('DELETE', `/api/admin/products/${testProduct.id}/images/${imageId}`);
   assert.equal(del.status, 200);
-  assert.equal(del.data.product.images.length, 0);
+  assert.equal(del.data.product.images.length, 1);
+  const secondImageId = del.data.product.images[0].id;
+  const deleteSecond = await admin.request('DELETE', `/api/admin/products/${testProduct.id}/images/${secondImageId}`);
+  assert.equal(deleteSecond.status, 200);
+  assert.equal(deleteSecond.data.product.images.length, 0);
   publicSettings = (await new Client().request('GET', '/api/settings/public')).data;
   assert.equal(publicSettings.storyProduct, null);
 
@@ -398,16 +419,10 @@ test('image upload accepts real images, rejects fake files, and deletes images',
       price: replacement.price,
       salePrice: replacement.salePrice,
       isFeatured: replacement.isFeatured,
+      isOffer: replacement.isOffer,
       isStory: true,
       isActive: true,
-      variants: replacement.variants.map((variant) => ({
-        id: variant.id,
-        size: variant.size,
-        color: variant.color,
-        colorHex: variant.colorHex,
-        stock: variant.stock,
-        isActive: variant.isActive,
-      })),
+      sizes: replacement.variants.map((variant) => variant.size),
     },
   });
   assert.equal(selected.status, 200, JSON.stringify(selected.data));
@@ -423,9 +438,9 @@ test('image upload accepts real images, rejects fake files, and deletes images',
 
 /* ---------------- Orders, pricing, stock, WhatsApp ---------------- */
 
-test('orders ignore client prices, use DB prices, and keep stock until confirmation', async () => {
+test('orders use DB prices and never check or deduct product stock', async () => {
   const client = await createShopper('order');
-  const variant = testProduct.variants.find((v) => v.size === 'M');
+  const variant = testProduct.variants.find((v) => v.size === '24/58');
   const settings = (await client.request('GET', '/api/settings/public')).data;
 
   // Tampered price fields are rejected by the strict schema.
@@ -447,17 +462,6 @@ test('orders ignore client prices, use DB prices, and keep stock until confirmat
   });
   assert.equal(negative.status, 400);
 
-  // Out-of-stock variant (L has stock 0).
-  const variantL = testProduct.variants.find((v) => v.size === 'L');
-  const oos = await client.request('POST', '/api/orders', {
-    body: {
-      customer: { name: 'عميلة اختبار', phone: '771234567', city: 'صنعاء', address: 'شارع الزبيري، جوار البنك', notes: '' },
-      items: [{ variantId: variantL.id, qty: 1 }],
-    },
-  });
-  assert.equal(oos.status, 409);
-  assert.equal(oos.data.error.code, 'OUT_OF_STOCK');
-
   // Valid order.
   const order = await client.request('POST', '/api/orders', {
     body: {
@@ -472,11 +476,11 @@ test('orders ignore client prices, use DB prices, and keep stock until confirmat
   const decoded = decodeURIComponent(order.data.whatsappUrl.split('?text=')[1]);
   assert.ok(decoded.includes(order.data.orderNo));
   assert.ok(decoded.includes('الإجمالي'));
-  assert.ok(decoded.includes('أزرق تجريبي'));
+  assert.ok(decoded.includes('مقاس 24/58'));
+  assert.equal(decoded.includes('لون'), false);
 
-  // Stock is NOT deducted at creation.
   const beforeConfirm = (await admin.request('GET', '/api/admin/products')).data.items.find((p) => p.id === testProduct.id);
-  assert.equal(beforeConfirm.variants.find((v) => v.id === variant.id).stock, 2);
+  assert.equal(beforeConfirm.variants.find((v) => v.id === variant.id).size, '24/58');
 
   // Order is visible in admin list (search).
   const list = await admin.request('GET', `/api/admin/orders?q=${encodeURIComponent(order.data.orderNo)}`);
@@ -484,28 +488,26 @@ test('orders ignore client prices, use DB prices, and keep stock until confirmat
   assert.equal(list.data.items.length, 1);
   const orderId = list.data.items[0].id;
   assert.equal(list.data.items[0].status, 'new');
-  assert.equal(list.data.items[0].stock_deducted, 0);
 
-  // Confirm -> stock deducted.
+  // Status changes do not perform stock operations.
   const confirm = await admin.request('PATCH', `/api/admin/orders/${orderId}/status`, { body: { status: 'confirmed' } });
   assert.equal(confirm.status, 200, JSON.stringify(confirm.data));
-  assert.equal(confirm.data.order.stock_deducted, 1);
+  assert.equal(confirm.data.order.stock_deducted, 0);
   const afterConfirm = (await admin.request('GET', '/api/admin/products')).data.items.find((p) => p.id === testProduct.id);
-  assert.equal(afterConfirm.variants.find((v) => v.id === variant.id).stock, 1);
+  assert.equal(afterConfirm.variants.find((v) => v.id === variant.id).size, '24/58');
 
-  // Cancel -> stock restored exactly once.
   const cancel = await admin.request('PATCH', `/api/admin/orders/${orderId}/status`, { body: { status: 'cancelled' } });
   assert.equal(cancel.status, 200);
   assert.equal(cancel.data.order.stock_deducted, 0);
   const cancelAgain = await admin.request('PATCH', `/api/admin/orders/${orderId}/status`, { body: { status: 'cancelled' } });
   assert.equal(cancelAgain.status, 200);
   const afterCancel = (await admin.request('GET', '/api/admin/products')).data.items.find((p) => p.id === testProduct.id);
-  assert.equal(afterCancel.variants.find((v) => v.id === variant.id).stock, 2);
+  assert.equal(afterCancel.variants.find((v) => v.id === variant.id).size, '24/58');
 });
 
-test('confirming an order fails when stock is not enough (two pending orders for one piece)', async () => {
-  const client = await createShopper('stock');
-  const variant = testProduct.variants.find((v) => v.size === 'M');
+test('multiple pending orders can be confirmed without inventory limits', async () => {
+  const client = await createShopper('no-inventory');
+  const variant = testProduct.variants.find((v) => v.size === '24/58');
   const customer = { name: 'عميلة ثانية', phone: '773333333', city: 'عدن', address: 'المنصورة، شارع كالتكس', notes: '' };
 
   const first = await client.request('POST', '/api/orders', { body: { customer, items: [{ variantId: variant.id, qty: 2 }] } });
@@ -521,10 +523,10 @@ test('confirming an order fails when stock is not enough (two pending orders for
   const confirmFirst = await admin.request('PATCH', `/api/admin/orders/${firstOrder.id}/status`, { body: { status: 'confirmed' } });
   assert.equal(confirmFirst.status, 200);
   const confirmSecond = await admin.request('PATCH', `/api/admin/orders/${secondOrder.id}/status`, { body: { status: 'confirmed' } });
-  assert.equal(confirmSecond.status, 409);
-  assert.equal(confirmSecond.data.error.code, 'INSUFFICIENT_STOCK');
+  assert.equal(confirmSecond.status, 200);
+  assert.equal(confirmFirst.data.order.stock_deducted, 0);
+  assert.equal(confirmSecond.data.order.stock_deducted, 0);
 
-  // Cleanup: cancel first order to restore stock.
   await admin.request('PATCH', `/api/admin/orders/${firstOrder.id}/status`, { body: { status: 'cancelled' } });
 });
 
@@ -560,7 +562,7 @@ test('XSS payloads are stored as text and CSV export neutralizes formula cells',
         address: 'الحوبان، جوار الدائرة الجمركية',
         notes: '=HYPERLINK("http://evil.example","اضغطي")',
       },
-      items: [{ variantId: testProduct.variants.find((v) => v.size === 'M').id, qty: 1 }],
+      items: [{ variantId: testProduct.variants.find((v) => v.size === '24/58').id, qty: 1 }],
     },
   });
   assert.equal(order.status, 201, JSON.stringify(order.data));
@@ -719,7 +721,7 @@ test('guests can browse but must sign in to order; sessions last long and are pe
   const guestOrder = await guest.request('POST', '/api/orders', {
     body: {
       customer: { name: 'زائرة', phone: '771234567', city: 'صنعاء', address: 'شارع الزبيري', notes: '' },
-      items: [{ variantId: testProduct.variants.find((v) => v.size === 'M').id, qty: 1 }],
+      items: [{ variantId: testProduct.variants.find((v) => v.size === '24/58').id, qty: 1 }],
     },
   });
   assert.equal(guestOrder.status, 401);
@@ -756,7 +758,7 @@ test('guests can browse but must sign in to order; sessions last long and are pe
 });
 
 test('customers see only their own orders in طلباتي with tracking status', async () => {
-  const variant = testProduct.variants.find((v) => v.size === 'M');
+  const variant = testProduct.variants.find((v) => v.size === '24/58');
   const customerA = await createShopper('mine-a');
   const customerB = await createShopper('mine-b');
   const order = await customerA.request('POST', '/api/orders', {
@@ -787,16 +789,10 @@ test('customers see only their own orders in طلباتي with tracking status',
   const updated = await customerA.request('GET', '/api/account/orders');
   const tracked = updated.data.items.find((o) => o.id === found.id);
   assert.equal(tracked.status, 'shipped');
-  assert.equal(tracked.stock_deducted, 1);
+  assert.equal(tracked.stock_deducted, 0);
 
-  // Cancel restores stock exactly once.
-  const stockBefore = (await admin.request('GET', '/api/admin/products')).data.items.find((p) => p.id === testProduct.id)
-    .variants.find((v) => v.id === variant.id).stock;
   await admin.request('PATCH', `/api/admin/orders/${found.id}/status`, { body: { status: 'cancelled' } });
   await admin.request('PATCH', `/api/admin/orders/${found.id}/status`, { body: { status: 'cancelled' } });
-  const stockAfter = (await admin.request('GET', '/api/admin/products')).data.items.find((p) => p.id === testProduct.id)
-    .variants.find((v) => v.id === variant.id).stock;
-  assert.equal(stockAfter, stockBefore + 1);
 });
 
 test('reviews are tied to a customer account and only allowed once per product', async () => {

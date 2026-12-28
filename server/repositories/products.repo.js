@@ -21,7 +21,7 @@ async function attachRelations(rows) {
   const ph = placeholders(ids.length);
   const variants = await db
     .prepare(
-      `SELECT id, product_id, size, color, color_hex, stock, is_active
+      `SELECT id, product_id, size, color, is_active
        FROM product_variants WHERE product_id IN (${ph}) ORDER BY id ASC`,
     )
     .all(...ids);
@@ -56,32 +56,12 @@ async function attachRelations(rows) {
   }));
 }
 
-function bump(map, key, inStock) {
-  const existing = map.get(key);
-  if (existing) existing.inStock = existing.inStock || inStock;
-  else map.set(key, { inStock });
-}
-
-function computeBadge(row, totalStock) {
-  if (totalStock <= 0) return 'soldout';
-  // The discount tag appears only for products in the «عروض» category that have a sale price.
-  const name = String(row.category_name || '').trim();
-  const slug = String(row.category_slug || '').trim().toLowerCase();
-  const isOffers = name === 'عروض' || ['offers', 'orood', 'offer', 'sales'].includes(slug);
-  if (isOffers && row.sale_price != null) return 'sale';
-  return null;
+function computeBadge(row) {
+  return row.sale_price != null && row.is_offer === 1 ? 'sale' : null;
 }
 
 function mapPublicProduct({ row, variants, images, review }) {
-  const active = variants.filter((v) => v.is_active === 1);
-  const colors = new Map();
-  const sizes = new Map();
-  for (const v of active) {
-    const inStock = v.stock > 0;
-    bump(colors, v.color, inStock);
-    bump(sizes, v.size, inStock);
-  }
-  const totalStock = active.reduce((sum, v) => sum + v.stock, 0);
+  const activeSizes = variants.filter((v) => v.is_active === 1 && v.color === '');
   return {
     id: row.id,
     name: row.name,
@@ -92,24 +72,16 @@ function mapPublicProduct({ row, variants, images, review }) {
     price: row.price,
     salePrice: row.sale_price,
     isFeatured: row.is_featured === 1,
-    inStock: totalStock > 0,
-    totalStock,
-    badge: computeBadge(row, totalStock),
+    isOffer: row.is_offer === 1,
+    video: row.video_path ? { path: row.video_path, muted: row.video_muted === 1 } : null,
+    badge: computeBadge(row),
     category: { id: row.category_id, name: row.category_name, slug: row.category_slug },
     collectionId: row.collection_id,
     collectionTitle: row.collection_title ?? null,
-    colors: [...colors.entries()].map(([color, meta]) => ({
-      color,
-      colorHex: active.find((v) => v.color === color && v.color_hex)?.color_hex || null,
-      inStock: meta.inStock,
-    })),
-    sizes: [...sizes.entries()].map(([size, meta]) => ({ size, inStock: meta.inStock })),
-    variants: active.map((v) => ({
+    sizes: activeSizes.map((v) => ({ size: v.size })),
+    variants: activeSizes.map((v) => ({
       id: v.id,
       size: v.size,
-      color: v.color,
-      colorHex: v.color_hex,
-      stock: v.stock,
     })),
     images: images.map((img) => img.path),
     ratingAvg: review?.count ? Math.round(review.avg * 10) / 10 : 0,
@@ -123,13 +95,12 @@ function mapAdminProduct({ row, variants, images, review }) {
   return {
     ...base,
     isActive: row.is_active === 1,
+    isOffer: row.is_offer === 1,
     isStory: row.is_story === 1,
-    variants: variants.map((v) => ({
+    video: row.video_path ? { path: row.video_path, muted: row.video_muted === 1 } : null,
+    variants: variants.filter((v) => v.color === '' && v.is_active === 1).map((v) => ({
       id: v.id,
       size: v.size,
-      color: v.color,
-      colorHex: v.color_hex,
-      stock: v.stock,
       isActive: v.is_active === 1,
     })),
     images, // keep ids for admin
@@ -155,16 +126,9 @@ function buildWhere(filters, db) {
   if (filters.size) {
     where.push(
       `EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id
-               AND v.is_active = 1 AND v.stock > 0 AND v.size = ?)`,
+               AND v.is_active = 1 AND v.color = '' AND v.size = ?)`,
     );
     params.push(filters.size);
-  }
-  if (filters.color) {
-    where.push(
-      `EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id
-               AND v.is_active = 1 AND v.stock > 0 AND v.color = ?)`,
-    );
-    params.push(filters.color);
   }
   if (filters.q) {
     const like = `%${escapeLike(filters.q)}%`;
@@ -174,6 +138,7 @@ function buildWhere(filters, db) {
     params.push(like, like, like, like);
   }
   if (filters.featured) where.push('p.is_featured = 1');
+  if (filters.offers) where.push('p.is_offer = 1 AND p.sale_price IS NOT NULL');
   if (filters.collectionId) {
     where.push('p.collection_id = ?');
     params.push(filters.collectionId);
@@ -280,33 +245,22 @@ export async function listPublicFacets() {
     .prepare(
       `SELECT DISTINCT v.size FROM product_variants v
        JOIN products p ON p.id = v.product_id
-       WHERE v.is_active = 1 AND v.stock > 0 AND p.is_active = 1
+       WHERE v.is_active = 1 AND v.color = '' AND p.is_active = 1
        ORDER BY v.size`,
     )
     .all();
   const sizes = sizesRows.map((r) => r.size);
-  const colorRows = await db
-    .prepare(
-      `SELECT v.color, MAX(v.color_hex) AS color_hex, COUNT(*) AS count FROM product_variants v
-       JOIN products p ON p.id = v.product_id
-       WHERE v.is_active = 1 AND v.stock > 0 AND p.is_active = 1
-       GROUP BY v.color ORDER BY v.color`,
-    )
-    .all();
-  const colors = colorRows.map((r) => ({ color: r.color, colorHex: r.color_hex }));
-  return { sizes, colors };
+  return { sizes };
 }
 
 // ---------- Admin writes ----------
 
-async function insertVariants(db, productId, variants) {
+async function insertSizes(db, productId, sizes) {
   const stmt = db.prepare(
     `INSERT INTO product_variants (product_id, size, color, color_hex, stock, is_active)
      VALUES (?, ?, ?, ?, ?, ?)`,
   );
-  for (const v of variants) {
-    await stmt.run(productId, v.size, v.color, v.colorHex ?? null, v.stock, v.isActive ? 1 : 0);
-  }
+  for (const size of sizes) await stmt.run(productId, size, '', null, 0, 1);
 }
 
 export async function createProduct(data, variants) {
@@ -317,8 +271,8 @@ export async function createProduct(data, variants) {
     const info = await db
       .prepare(
         `INSERT INTO products
-          (category_id, collection_id, name, slug, description, fabric, care, price, sale_price, is_featured, is_story, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (category_id, collection_id, name, slug, description, fabric, care, price, sale_price, is_featured, is_offer, is_story, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         data.categoryId,
@@ -331,11 +285,12 @@ export async function createProduct(data, variants) {
         data.price,
         data.salePrice ?? null,
         data.isFeatured ? 1 : 0,
+        data.isOffer ? 1 : 0,
         isStory ? 1 : 0,
         data.isActive === false ? 0 : 1,
       );
     const id = Number(info.lastInsertRowid);
-    await insertVariants(db, id, variants);
+    await insertSizes(db, id, variants);
     return id;
   });
   return tx();
@@ -355,7 +310,7 @@ export async function updateProduct(id, data, variants) {
     await db
       .prepare(
         `UPDATE products SET category_id = ?, collection_id = ?, name = ?, slug = ?,
-           description = ?, fabric = ?, care = ?, price = ?, sale_price = ?, is_featured = ?, is_story = ?, is_active = ?
+           description = ?, fabric = ?, care = ?, price = ?, sale_price = ?, is_featured = ?, is_offer = ?, is_story = ?, is_active = ?
          WHERE id = ?`,
       )
       .run(
@@ -369,43 +324,33 @@ export async function updateProduct(id, data, variants) {
         data.price,
         data.salePrice ?? null,
         data.isFeatured ? 1 : 0,
+        data.isOffer ? 1 : 0,
         isStory ? 1 : 0,
         data.isActive === false ? 0 : 1,
         id,
       );
 
     const existing = await db
-      .prepare('SELECT id, size, color FROM product_variants WHERE product_id = ?')
+      .prepare("SELECT id, size, color, is_active FROM product_variants WHERE product_id = ? AND color = ''")
       .all(id);
-    const byId = new Map(existing.map((v) => [v.id, v]));
-    const byPair = new Map(existing.map((v) => [`${v.size}|${v.color}`, v]));
-    const kept = new Set();
-
-    const updateStmt = db.prepare(
-      `UPDATE product_variants SET size = ?, color = ?, color_hex = ?, stock = ?, is_active = ?
-       WHERE id = ? AND product_id = ?`,
-    );
+    const bySize = new Map(existing.map((v) => [v.size, v]));
     const insertStmt = db.prepare(
       `INSERT INTO product_variants (product_id, size, color, color_hex, stock, is_active)
        VALUES (?, ?, ?, ?, ?, ?)`,
     );
-
-    for (const v of variants) {
-      const pairKey = `${v.size}|${v.color}`;
-      const target = v.id && byId.get(v.id) ? byId.get(v.id) : byPair.get(pairKey);
-      if (target && !kept.has(target.id)) {
-        await updateStmt.run(v.size, v.color, v.colorHex ?? null, v.stock, v.isActive ? 1 : 0, target.id, id);
-        kept.add(target.id);
+    const activeSizes = new Set(variants);
+    for (const size of activeSizes) {
+      const current = bySize.get(size);
+      if (current) {
+        await db.prepare('UPDATE product_variants SET is_active = 1 WHERE id = ?').run(current.id);
       } else {
-        if (byPair.has(pairKey) && kept.has(byPair.get(pairKey).id)) continue;
-        const info = await insertStmt.run(id, v.size, v.color, v.colorHex ?? null, v.stock, v.isActive ? 1 : 0);
-        kept.add(Number(info.lastInsertRowid));
+        await insertStmt.run(id, size, '', null, 0, 1);
       }
     }
-
-    const delStmt = db.prepare('DELETE FROM product_variants WHERE id = ? AND product_id = ?');
-    for (const v of existing) {
-      if (!kept.has(v.id)) await delStmt.run(v.id, id);
+    for (const current of existing) {
+      if (!activeSizes.has(current.size)) {
+        await db.prepare('UPDATE product_variants SET is_active = 0 WHERE id = ?').run(current.id);
+      }
     }
   });
   await tx();
@@ -446,6 +391,12 @@ export async function countProductImages(productId) {
   return row.count;
 }
 
+export async function updateProductVideo(productId, videoPath, muted) {
+  await getDb()
+    .prepare('UPDATE products SET video_path = ?, video_muted = ? WHERE id = ?')
+    .run(videoPath, muted ? 1 : 0, productId);
+}
+
 // ---------- Variants for cart / orders ----------
 
 export async function findVariantsForQuote(variantIds) {
@@ -454,7 +405,12 @@ export async function findVariantsForQuote(variantIds) {
   const ph = placeholders(variantIds.length);
   return db
     .prepare(
-      `SELECT v.id, v.product_id, v.size, v.color, v.color_hex, v.stock, v.is_active,
+      `SELECT v.id, v.product_id, v.size, v.color, v.is_active,
+              EXISTS (
+                SELECT 1 FROM product_variants s
+                WHERE s.product_id = v.product_id AND s.size = v.size
+                  AND s.color = '' AND s.is_active = 1
+              ) AS size_active,
               p.name, p.slug, p.price, p.sale_price, p.is_active AS product_active,
               (SELECT path FROM product_images i WHERE i.product_id = p.id ORDER BY i.sort ASC, i.id ASC LIMIT 1) AS image
        FROM product_variants v
@@ -462,29 +418,6 @@ export async function findVariantsForQuote(variantIds) {
        WHERE v.id IN (${ph})`,
     )
     .all(...variantIds);
-}
-
-export async function getVariantStock(variantId) {
-  return getDb().prepare('SELECT id, stock FROM product_variants WHERE id = ?').get(variantId);
-}
-
-export async function adjustVariantStock(variantId, delta) {
-  await getDb()
-    .prepare('UPDATE product_variants SET stock = stock + ? WHERE id = ? AND stock + ? >= 0')
-    .run(delta, variantId, delta);
-}
-
-export async function listLowStock(threshold = 3) {
-  return getDb()
-    .prepare(
-      `SELECT p.id AS product_id, p.name AS product_name, p.slug AS product_slug,
-              v.id AS variant_id, v.size, v.color, v.stock
-       FROM product_variants v
-       JOIN products p ON p.id = v.product_id
-       WHERE p.is_active = 1 AND v.is_active = 1 AND v.stock <= ?
-       ORDER BY v.stock ASC, p.name ASC`,
-    )
-    .all(threshold);
 }
 
 export async function countActiveProducts() {

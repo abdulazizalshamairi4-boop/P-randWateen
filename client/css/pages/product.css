@@ -105,6 +105,15 @@
   border-color: var(--primary);
   transform: translateY(-2px);
 }
+.product-video {
+  display: block;
+  width: 100%;
+  max-height: 560px;
+  aspect-ratio: 3 / 3.85;
+  border-radius: 20px;
+  background: var(--soft);
+  object-fit: contain;
+}
 
 /* ---------- Info ---------- */
 

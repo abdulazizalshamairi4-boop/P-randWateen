@@ -124,21 +124,16 @@ function renderProduct({ product, related, currency, reviews, user }) {
 
   const images = product.images?.length ? product.images : ['/favicon.svg'];
   const variants = product.variants || [];
-  const findVariant = (color, size) => variants.find((v) => v.color === color && v.size === size);
-  const availableSizesFor = (color) =>
-    product.sizes.filter((s) => (findVariant(color, s.size)?.stock || 0) > 0);
+  const findVariant = (size) => variants.find((v) => v.size === size);
 
   const hasSale = product.salePrice != null;
   const finalPrice = hasSale ? product.salePrice : product.price;
 
   const state = {
     imageIndex: 0,
-    color: product.colors.find((c) => c.inStock)?.color || product.colors[0]?.color || '',
-    size: '',
+    size: product.sizes[0]?.size || '',
     qty: 1,
   };
-  const firstAvailable = availableSizesFor(state.color)[0]?.size || '';
-  state.size = firstAvailable;
 
   /* ----- Gallery ----- */
   const mainImg = h('img', {
@@ -192,6 +187,17 @@ function renderProduct({ product, related, currency, reviews, user }) {
   }
 
   const gallery = h('div', { class: 'gallery' }, galleryMain, images.length > 1 ? thumbs : null);
+  if (product.video?.path) {
+    gallery.appendChild(h('video', {
+      class: 'product-video',
+      src: product.video.path,
+      controls: true,
+      playsinline: true,
+      muted: product.video.muted,
+      preload: 'metadata',
+      'aria-label': `فيديو ${product.name}`,
+    }));
+  }
 
   /* ----- Info ----- */
   const priceBlock = h(
@@ -204,45 +210,9 @@ function renderProduct({ product, related, currency, reviews, user }) {
       : null,
   );
 
-  const stockNote = h('span', { class: 'stock-note' });
-
-  /* Colors */
-  const chosenColor = h('span', { class: 'chosen' }, state.color);
-  const colorRow = h(
-    'div',
-    { class: 'option-list', role: 'group', 'aria-label': 'اختيار اللون' },
-    product.colors.map((c) => {
-      const btn = h(
-        'button',
-        {
-          type: 'button',
-          class: 'opt-btn opt-btn--color',
-          'aria-pressed': String(c.color === state.color),
-          disabled: !c.inStock,
-          title: c.inStock ? c.color : `${c.color} — غير متوفر حالياً`,
-          onclick: () => {
-            if (state.color === c.color) return;
-            state.color = c.color;
-            const avail = availableSizesFor(state.color);
-            if (!avail.some((s) => s.size === state.size)) state.size = avail[0]?.size || '';
-            state.qty = 1;
-            updateAll();
-          },
-        },
-        h('span', {
-          class: 'dot',
-          style: { backgroundColor: c.colorHex || 'var(--soft)' },
-          'aria-hidden': 'true',
-        }),
-        c.color,
-      );
-      return btn;
-    }),
-  );
-
   /* Sizes */
   const chosenSize = h('span', { class: 'chosen' }, state.size);
-  const sizeError = h('span', { class: 'option-error', hidden: true }, 'هذا اللون غير متوفر حالياً بأي مقاس.');
+  const sizeError = h('span', { class: 'option-error', hidden: true }, 'اختاري المقاس قبل إضافة المنتج إلى السلة.');
   const sizeRow = h(
     'div',
     { class: 'option-list', role: 'group', 'aria-label': 'اختيار المقاس' },
@@ -256,7 +226,6 @@ function renderProduct({ product, related, currency, reviews, user }) {
           onclick: () => {
             if (state.size === s.size) return;
             state.size = s.size;
-            state.qty = 1;
             updateAll();
           },
         },
@@ -330,16 +299,6 @@ function renderProduct({ product, related, currency, reviews, user }) {
       h('summary', {}, 'العناية بالقماش'),
       h('div', { class: 'accordion__body' }, product.care || 'تنظيف جاف أو غسيل يدوي بماء بارد، وكي على حرارة منخفضة.'),
     ),
-    h(
-      'details',
-      { class: 'accordion' },
-      h('summary', {}, 'التوصيل والاستبدال'),
-      h(
-        'div',
-        { class: 'accordion__body' },
-        'التوصيل متاح لجميع المدن، والدفع عند الاستلام. يمكنكِ الاستبدال خلال 3 أيام من الاستلام إذا كانت العباية بحالتها الأصلية. يُرجى التواصل معنا عبر واتساب لتنسيق الاستبدال.',
-      ),
-    ),
   );
 
   const info = h(
@@ -366,15 +325,6 @@ function renderProduct({ product, related, currency, reviews, user }) {
     product.description
       ? h('p', { class: 'product-short' }, product.description)
       : null,
-    stockNote,
-    product.colors.length
-      ? h(
-          'div',
-          { class: 'option-group' },
-          h('span', { class: 'option-label' }, 'اللون:', chosenColor),
-          colorRow,
-        )
-      : null,
     product.sizes.length
       ? h(
           'div',
@@ -389,9 +339,9 @@ function renderProduct({ product, related, currency, reviews, user }) {
     h(
       'ul',
       { class: 'trust-list' },
-      h('li', {}, h('span', { html: ICONS.truck }), 'توصيل لجميع المدن — الدفع عند الاستلام'),
-      h('li', {}, h('span', { html: ICONS.ruler }), 'مقاسات جاهزة من S إلى XL — راجعي دليل المقاسات'),
-      h('li', {}, h('span', { html: ICONS.sparkles }), 'استبدال خلال 3 أيام من الاستلام'),
+      h('li', {}, h('span', { html: ICONS.shield }), 'ضمانة وموثوقية'),
+      h('li', {}, h('span', { html: ICONS.sparkles }), 'أفضل الموديلات والأقمشة الفاخرة'),
+      h('li', {}, h('span', { html: ICONS.star }), 'تجربة تسوق تليق بإطلالتك الجميلة'),
     ),
     accordions,
   );
@@ -401,60 +351,30 @@ function renderProduct({ product, related, currency, reviews, user }) {
   /* ----- State sync ----- */
 
   function currentVariant() {
-    return findVariant(state.color, state.size);
+    return findVariant(state.size);
   }
 
   function updateAll() {
     const variant = currentVariant();
-    const maxQty = variant ? Math.min(20, Math.max(1, variant.stock)) : 1;
-    if (state.qty > maxQty) state.qty = maxQty;
+    const maxQty = 20;
     if (state.qty < 1) state.qty = 1;
 
-    chosenColor.textContent = state.color || '—';
     chosenSize.textContent = state.size || '—';
 
-    colorRow.querySelectorAll('.opt-btn').forEach((btn, idx) => {
-      btn.setAttribute('aria-pressed', String(product.colors[idx].color === state.color));
-    });
-
-    const availableForColor = availableSizesFor(state.color);
     sizeRow.querySelectorAll('.opt-btn').forEach((btn, idx) => {
       const sizeValue = product.sizes[idx].size;
-      btn.disabled = !availableForColor.some((s) => s.size === sizeValue);
       btn.setAttribute('aria-pressed', String(sizeValue === state.size));
     });
-
-    const anySize = availableForColor.length > 0;
-    sizeError.hidden = anySize || !product.colors.length;
 
     qtyInput.value = String(state.qty);
     qtyInput.max = String(maxQty);
     qtyMinus.disabled = state.qty <= 1;
     qtyPlus.disabled = state.qty >= maxQty;
 
-    const available = Boolean(variant && variant.stock > 0) && state.qty <= (variant?.stock || 0);
+    const available = Boolean(variant);
     addBtn.disabled = !available;
-    addBtn.style.display = product.inStock ? '' : 'none';
-    addBtn.querySelector('.add-label').textContent = available
-      ? 'أضيفي إلى السلة'
-      : product.inStock
-        ? 'اختاري مقاساً متاحاً'
-        : 'نفدت الكمية';
-
-    // Stock note
-    stockNote.classList.remove('stock-note--low', 'stock-note--out');
-    if (!product.inStock) {
-      stockNote.classList.add('stock-note--out');
-      stockNote.textContent = 'نفدت الكمية حالياً — تواصلي معنا لمعرفة موعد التوفر';
-    } else if (!variant || variant.stock <= 0) {
-      stockNote.classList.add('stock-note--out');
-      stockNote.textContent = 'هذا المقاس غير متوفر بهذا اللون';
-    } else if (variant.stock <= 3) {
-      stockNote.classList.add('stock-note--low');
-      stockNote.textContent = `متبقٍ ${variant.stock} ${variant.stock === 1 ? 'قطعة' : 'قطع'} فقط من هذا المقاس`;
-    } else {
-      stockNote.textContent = 'متوفر وجاهز للطلب';
-    }
+    sizeError.hidden = available || product.sizes.length === 0;
+    addBtn.querySelector('.add-label').textContent = available ? 'أضيفي إلى السلة' : 'اختاري المقاس';
   }
 
   function updateFavorite() {
@@ -472,22 +392,18 @@ function renderProduct({ product, related, currency, reviews, user }) {
     updateAll();
   });
   qtyPlus.addEventListener('click', () => {
-    const variant = currentVariant();
-    const maxQty = variant ? Math.min(20, Math.max(1, variant.stock)) : 1;
-    state.qty = Math.min(maxQty, state.qty + 1);
+    state.qty = Math.min(20, state.qty + 1);
     updateAll();
   });
   qtyInput.addEventListener('change', () => {
-    const variant = currentVariant();
-    const maxQty = variant ? Math.min(20, Math.max(1, variant.stock)) : 1;
     const value = Number.parseInt(qtyInput.value, 10);
-    state.qty = Number.isFinite(value) ? Math.min(maxQty, Math.max(1, value)) : 1;
+    state.qty = Number.isFinite(value) ? Math.min(20, Math.max(1, value)) : 1;
     updateAll();
   });
 
   addBtn.addEventListener('click', () => {
     const variant = currentVariant();
-    if (!variant || variant.stock <= 0) return;
+    if (!variant) return;
     addToCart(variant.id, state.qty);
     addBtn.classList.remove('is-added');
     void addBtn.offsetWidth;

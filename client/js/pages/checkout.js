@@ -255,10 +255,6 @@ for (const [key, field] of Object.entries(fields)) {
 
 function issueLabel(issue) {
   switch (issue) {
-    case 'out_of_stock':
-      return 'نفدت الكمية لهذا المقاس';
-    case 'insufficient_stock':
-      return 'الكمية المطلوبة أكبر من المتوفر';
     case 'unavailable':
     default:
       return 'لم يعد هذا العنصر متوفراً';
@@ -266,7 +262,7 @@ function issueLabel(issue) {
 }
 
 function createCartItem(item) {
-  const maxQty = item.available ? Math.min(20, Math.max(1, item.stock)) : 20;
+  const maxQty = 20;
   const nameNode = item.slug
     ? h('a', { class: 'cart-item__name', href: `/product.html?slug=${encodeURIComponent(item.slug)}` }, item.name)
     : h('span', { class: 'cart-item__name' }, item.name);
@@ -335,13 +331,6 @@ function createCartItem(item) {
         'span',
         { class: 'cart-item__meta' },
         `مقاس ${item.size || '—'}`,
-        '•',
-        h('span', {
-          class: 'dot',
-          style: { backgroundColor: item.colorHex || 'var(--soft)' },
-          'aria-hidden': 'true',
-        }),
-        `لون ${item.color || '—'}`,
       ),
       item.available ? null : h('span', { class: 'cart-item__issue' }, issueLabel(item.issue)),
       controls,
@@ -420,7 +409,7 @@ function renderSummary() {
         'div',
         { class: 'notice notice--warning', role: 'alert', style: { marginBlockEnd: '1rem' } },
         h('span', { html: ICONS.alert }),
-        h('span', {}, 'بعض العناصر غير متوفرة بالكمية المطلوبة. عدّلي الكمية أو احذفيها لإكمال الطلب.'),
+        h('span', {}, 'بعض العناصر لم تعد متاحة. احذفيها لإكمال الطلب.'),
       ),
     );
   }

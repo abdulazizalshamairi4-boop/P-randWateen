@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAdmin } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { loginLimiter } from '../middleware/security.js';
-import { uploadCover, uploadImages } from '../middleware/upload.js';
+import { uploadCover, uploadImages, uploadProductVideo } from '../middleware/upload.js';
 import { changePasswordHandler, meHandler } from '../controllers/admin.auth.controller.js';
 import {
   loginHandler,
@@ -17,6 +17,7 @@ import {
   deleteCollectionHandler,
   deleteProductHandler,
   deleteProductImageHandler,
+  deleteProductVideoHandler,
   deleteTestimonialHandler,
   listCategoriesAdminHandler,
   listCollectionsAdminHandler,
@@ -28,6 +29,7 @@ import {
   updateTestimonialHandler,
   uploadCollectionCoverHandler,
   uploadProductImagesHandler,
+  uploadProductVideoHandler,
 } from '../controllers/admin.catalog.controller.js';
 import {
   exportOrdersCsvHandler,
@@ -83,6 +85,13 @@ router.delete(
   validate(imageParams, 'params'),
   deleteProductImageHandler,
 );
+router.post(
+  '/products/:id/video',
+  validate(idParams, 'params'),
+  uploadProductVideo,
+  uploadProductVideoHandler,
+);
+router.delete('/products/:id/video', validate(idParams, 'params'), deleteProductVideoHandler);
 
 // Categories
 router.get('/categories', listCategoriesAdminHandler);

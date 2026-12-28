@@ -20,7 +20,7 @@ export function buildOrderMessage({ order, items, currency }) {
   lines.push('العناصر:');
   for (const item of items) {
     lines.push(
-      `• ${item.product_name} — مقاس ${item.size} / لون ${item.color} × ${item.qty} = ${formatMoney(item.unit_price * item.qty, currency)}`,
+      `• ${item.product_name} — مقاس ${item.size} × ${item.qty} = ${formatMoney(item.unit_price * item.qty, currency)}`,
     );
   }
   lines.push('----------------------------');

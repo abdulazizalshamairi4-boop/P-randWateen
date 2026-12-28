@@ -33,7 +33,9 @@ export function errorHandler(err, req, res, next) {
     const code = err.code === 'LIMIT_FILE_SIZE' ? 'FILE_TOO_LARGE' : 'UPLOAD_ERROR';
     const message =
       err.code === 'LIMIT_FILE_SIZE'
-        ? 'حجم الصورة يتجاوز الحد المسموح (5 ميجابايت)'
+        ? err.field === 'video'
+          ? 'حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)'
+          : 'حجم الصورة يتجاوز الحد المسموح (5 ميجابايت)'
         : 'تعذر رفع الصورة';
     return res.status(400).json({ error: { code, message } });
   }

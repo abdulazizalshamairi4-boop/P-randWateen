@@ -14,10 +14,10 @@ export const listProductsHandler = asyncHandler(async (req, res) => {
   const result = await listProducts({
     category: q.category,
     size: q.size,
-    color: q.color,
     q: q.q,
     sort: q.sort,
     featured: q.featured === '1' || q.featured === 'true',
+    offers: q.offers === '1' || q.offers === 'true',
     ids,
     page: q.page,
   });

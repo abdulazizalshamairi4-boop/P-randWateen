@@ -9,7 +9,9 @@ import { deleteUploadedFile, saveUploadedFile } from '../repositories/uploads.re
 import { AppError } from './errors.js';
 
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/webm']);
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 export const MAX_IMAGES_PER_UPLOAD = 8;
 
 export const uploadImages = multer({
@@ -38,6 +40,17 @@ export const uploadCover = multer({
   },
 }).single('cover');
 
+export const uploadProductVideo = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_VIDEO_BYTES, files: 1, fields: 1 },
+  fileFilter(req, file, cb) {
+    if (!ALLOWED_VIDEO_MIME.has(file.mimetype)) {
+      return cb(new AppError(400, 'INVALID_FILE_TYPE', 'الفيديوهات المسموحة: MP4 أو WebM فقط'));
+    }
+    return cb(null, true);
+  },
+}).single('video');
+
 /**
  * Checks the real file content, re-encodes it to WebP and saves it permanently in the database.
  */
@@ -59,6 +72,17 @@ export async function processAndSaveImage(buffer) {
   }
   await saveUploadedFile(filename, 'image/webp', outputBuffer);
   return `/uploads/${filename}`;
+}
+
+export async function saveProductVideo(buffer) {
+  const detected = await fileTypeFromBuffer(buffer);
+  if (!detected || !ALLOWED_VIDEO_MIME.has(detected.mime)) {
+    throw new AppError(400, 'INVALID_FILE_TYPE', 'محتوى الملف ليس فيديو MP4 أو WebM صالحاً');
+  }
+  const extension = detected.mime === 'video/mp4' ? 'mp4' : 'webm';
+  const filename = `${crypto.randomBytes(16).toString('hex')}.${extension}`;
+  await saveUploadedFile(filename, detected.mime, buffer);
+  return { path: `/uploads/${filename}`, mime: detected.mime };
 }
 
 export async function removeUploadedFile(publicPath) {

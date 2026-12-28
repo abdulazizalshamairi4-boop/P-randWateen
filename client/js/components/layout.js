@@ -348,14 +348,8 @@ function buildFooter() {
         ),
         h(
           'div',
-          { class: 'footer-policy-col' },
-          h('h3', { class: 'footer-title' }, 'سياسة الاستبدال'),
-          h(
-            'p',
-            { class: 'footer-policy' },
-            h('strong', {}, 'الاستبدال خلال 3 أيام '),
-            'من الاستلام، بشرط أن تكون العباية بحالتها الأصلية وبطاقاتها ملصقة. يُرجى التواصل معنا عبر واتساب لتنسيق الاستبدال.',
-          ),
+          { class: 'footer-contact-col' },
+          h('h3', { class: 'footer-title' }, 'تواصلي معنا'),
           waLink,
         ),
       ),

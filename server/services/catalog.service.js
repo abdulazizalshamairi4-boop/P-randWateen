@@ -31,18 +31,14 @@ export async function quoteItems(rawItems) {
         unitPrice: 0,
         qty,
         lineTotal: 0,
-        stock: 0,
         available: false,
         issue: 'unavailable',
       });
       continue;
     }
     const unitPrice = row.sale_price ?? row.price;
-    const isActive = row.product_active === 1 && row.is_active === 1;
-    let issue = null;
-    if (!isActive) issue = 'unavailable';
-    else if (row.stock <= 0) issue = 'out_of_stock';
-    else if (row.stock < qty) issue = 'insufficient_stock';
+    const isActive = row.product_active === 1 && row.is_active === 1 && row.size_active === 1;
+    const issue = isActive ? null : 'unavailable';
     const available = issue === null;
     items.push({
       variantId,
@@ -50,14 +46,13 @@ export async function quoteItems(rawItems) {
       name: row.name,
       slug: row.slug,
       size: row.size,
-      color: row.color,
-      colorHex: row.color_hex,
+      color: '',
+      colorHex: null,
       image: row.image,
       unitPrice,
       originalUnitPrice: row.price,
       qty,
       lineTotal: available ? unitPrice * qty : 0,
-      stock: isActive ? row.stock : 0,
       available,
       issue,
     });

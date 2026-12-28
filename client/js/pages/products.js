@@ -16,6 +16,7 @@ const ORDINALS = ['الأول', 'الثاني', 'الثالث', 'الرابع', 
 
 const dom = {
   categoryChips: document.getElementById('category-chips'),
+  offersFilter: document.getElementById('offers-filter'),
   searchForm: document.getElementById('search-form'),
   searchInput: document.getElementById('search-input'),
   sortSelect: document.getElementById('sort-select'),
@@ -35,7 +36,8 @@ function readFilters() {
   const params = new URLSearchParams(window.location.search);
   const sort = params.get('sort');
   return {
-    category: params.get('category') || '',
+    category: params.get('offers') === '1' ? '' : params.get('category') || '',
+    offers: params.get('offers') === '1',
     q: params.get('q') || '',
     sort: ['newest', 'price_asc', 'price_desc'].includes(sort) ? sort : 'newest',
   };
@@ -45,6 +47,7 @@ function writeUrl() {
   const params = new URLSearchParams();
   const f = state.filters;
   if (f.category) params.set('category', f.category);
+  if (f.offers) params.set('offers', '1');
   if (f.q) params.set('q', f.q);
   if (f.sort !== 'newest') params.set('sort', f.sort);
   const qs = params.toString();
@@ -65,9 +68,10 @@ function renderCategoryChips() {
         {
           type: 'button',
           class: 'chip',
-          'aria-pressed': String(state.filters.category === cat.slug),
+          'aria-pressed': String(!state.filters.offers && state.filters.category === cat.slug),
           onclick: () => {
-            if (state.filters.category === cat.slug) return;
+            if (!state.filters.offers && state.filters.category === cat.slug) return;
+            state.filters.offers = false;
             state.filters.category = cat.slug;
             writeUrl();
             syncControls();
@@ -83,6 +87,7 @@ function renderCategoryChips() {
 function syncControls() {
   const f = state.filters;
   renderCategoryChips();
+  dom.offersFilter.setAttribute('aria-pressed', String(f.offers));
   if (dom.searchInput.value !== f.q) dom.searchInput.value = f.q;
   dom.sortSelect.value = f.sort;
 }
@@ -138,7 +143,7 @@ function renderEmpty() {
           type: 'button',
           class: 'btn btn-primary',
           onclick: () => {
-            state.filters = { category: '', q: '', sort: state.filters.sort };
+            state.filters = { category: '', offers: false, q: '', sort: state.filters.sort };
             writeUrl();
             syncControls();
             loadProducts();
@@ -234,7 +239,7 @@ async function loadProducts() {
   renderSkeletons();
   try {
     const { category, q, sort } = state.filters;
-    const products = await fetchAllProducts({ category, q, sort });
+    const products = await fetchAllProducts({ category, q, sort, offers: state.filters.offers });
     if (requestId !== state.requestId) return;
     renderProducts(products);
   } catch (err) {
@@ -279,6 +284,14 @@ dom.searchForm.addEventListener('submit', (event) => {
 dom.sortSelect.addEventListener('change', () => {
   state.filters.sort = dom.sortSelect.value;
   writeUrl();
+  loadProducts();
+});
+
+dom.offersFilter.addEventListener('click', () => {
+  state.filters.offers = !state.filters.offers;
+  if (state.filters.offers) state.filters.category = '';
+  writeUrl();
+  syncControls();
   loadProducts();
 });
 

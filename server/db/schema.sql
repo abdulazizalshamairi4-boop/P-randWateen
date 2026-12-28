@@ -51,8 +51,11 @@ CREATE TABLE products (
   price         INTEGER NOT NULL CHECK (price >= 0),
   sale_price    INTEGER CHECK (sale_price >= 0 AND sale_price < price),
   is_featured   INTEGER NOT NULL DEFAULT 0,
+  is_offer      INTEGER NOT NULL DEFAULT 0,
   is_story      INTEGER NOT NULL DEFAULT 0,
   is_active     INTEGER NOT NULL DEFAULT 1,
+  video_path    TEXT,
+  video_muted   INTEGER NOT NULL DEFAULT 1,
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

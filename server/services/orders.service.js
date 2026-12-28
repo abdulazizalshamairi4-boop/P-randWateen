@@ -4,10 +4,8 @@ import {
   findOrderById,
   listOrders,
   nextOrderNo,
-  setStockDeducted,
   updateOrderStatus as repoUpdateStatus,
 } from '../repositories/orders.repo.js';
-import { adjustVariantStock, getVariantStock } from '../repositories/products.repo.js';
 import { addAuditLog } from '../repositories/admins.repo.js';
 import { quoteItems } from './catalog.service.js';
 import { buildOrderMessage, buildWhatsappUrl } from './whatsapp.service.js';
@@ -21,11 +19,11 @@ export async function createOrder(payload, userId = null) {
   }
   const bad = quote.items.find((i) => !i.available);
   if (bad) {
-    const label = bad.size && bad.color ? ` (${bad.size} / ${bad.color})` : '';
+    const label = bad.size ? ` (${bad.size})` : '';
     throw new AppError(
       409,
-      'OUT_OF_STOCK',
-      `العنصر «${bad.name}»${label} غير متوفر بالكمية المطلوبة. حدّثي السلة وحاولي مرة أخرى.`,
+      'ITEM_UNAVAILABLE',
+      `العنصر «${bad.name}»${label} لم يعد متاحاً. حدّثي السلة وحاولي مرة أخرى.`,
     );
   }
 
@@ -37,7 +35,7 @@ export async function createOrder(payload, userId = null) {
       variantId: i.variantId,
       productName: i.name,
       size: i.size,
-      color: i.color,
+      color: '',
       unitPrice: i.unitPrice,
       qty: i.qty,
     }));
@@ -66,42 +64,6 @@ export async function updateOrderStatus(orderId, newStatus, actor = {}) {
     const order = await findOrderById(orderId);
     if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', 'الطلب غير موجود');
     if (order.status === newStatus) return;
-
-    const needsStock = ['confirmed', 'preparing', 'shipped', 'delivered'].includes(newStatus);
-    if (needsStock && order.stock_deducted === 0) {
-      for (const item of order.items) {
-        if (!item.variant_id) continue;
-        const variant = await getVariantStock(item.variant_id);
-        if (!variant) {
-          throw new AppError(
-            409,
-            'VARIANT_MISSING',
-            `لا يمكن التأكيد: المقاس ${item.size} / لون ${item.color} من «${item.product_name}» لم يعد موجوداً`,
-          );
-        }
-        if (variant.stock < item.qty) {
-          throw new AppError(
-            409,
-            'INSUFFICIENT_STOCK',
-            `لا يمكن التأكيد: المخزون غير كافٍ لـ «${item.product_name}» (${item.size} / ${item.color})، المتاح ${variant.stock}`,
-          );
-        }
-      }
-      for (const item of order.items) {
-        if (!item.variant_id) continue;
-        await adjustVariantStock(item.variant_id, -item.qty);
-      }
-      await setStockDeducted(order.id, true);
-    }
-
-    if (newStatus === 'cancelled' && order.stock_deducted === 1) {
-      for (const item of order.items) {
-        if (!item.variant_id) continue;
-        const variant = await getVariantStock(item.variant_id);
-        if (variant) await adjustVariantStock(item.variant_id, item.qty);
-      }
-      await setStockDeducted(order.id, false);
-    }
 
     await repoUpdateStatus(order.id, newStatus);
     await addAuditLog({
@@ -147,7 +109,7 @@ export async function exportOrdersCsv(filters = {}) {
   const lines = [header.map(csvCell).join(',')];
   for (const order of orders) {
     const itemsText = order.items
-      .map((i) => `${i.product_name} (${i.size}/${i.color}) ×${i.qty} = ${i.unit_price * i.qty}`)
+      .map((i) => `${i.product_name} (${i.size}) ×${i.qty} = ${i.unit_price * i.qty}`)
       .join(' | ');
     lines.push(
       [

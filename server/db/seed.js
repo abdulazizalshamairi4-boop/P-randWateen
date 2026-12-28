@@ -24,10 +24,6 @@ const PRODUCT_DEFS = [
     description:
       'عباية مفتوحة من الأمام بلمسة تطريز ذهبية دقيقة على الأكمام، تخيطها أيادٍ ماهرة خيطاً خيطاً. قصة انسيابية تمنحكِ حضوراً هادئاً في المناسبات واللقاءات القريبة.',
     care: 'تنظيف جاف فقط، يُكوى على حرارة منخفضة من الجهة الداخلية، يُحفظ معلقاً في مكان جاف.',
-    colors: [
-      { color: 'وردي ترابي', hex: '#B9848C', stocks: [4, 6, 3, 2] },
-      { color: 'عاجي', hex: '#EFE6D8', stocks: [0, 3, 2, 1] },
-    ],
   },
   {
     name: 'عباية عِنّاب الليل',
@@ -43,10 +39,6 @@ const PRODUCT_DEFS = [
     description:
       'لون عنابي عميق يليق بالسهرات، بقصة A-line كلاسيكية وأساور مطوية بهدوء. خفيفة على الكتفين وتنسدل بسلاسة دون أن تفقد شكلها.',
     care: 'غسيل يدوي بماء بارد أو تنظيف جاف، لا يُستخدم المبيض، يُكوى بمكواة بخار خفيفة.',
-    colors: [
-      { color: 'عنابي', hex: '#6E1F2E', stocks: [5, 4, 2, 1] },
-      { color: 'أسود', hex: '#1F1B1C', stocks: [2, 3, 2, 0] },
-    ],
   },
   {
     name: 'عباية ضوء الصباح',
@@ -62,10 +54,6 @@ const PRODUCT_DEFS = [
     description:
       'عباية يومية بلمسة عصرية: قصة واسعة مريحة وأكمام عريضة، مع حاشية ذهبية رفيعة على الفتحة الأمامية. رفيقتكِ في الصباحات والدوامات.',
     care: 'غسيل آلي على برنامج لطيف 30 درجة، يُنشر في الظل، كي متوسط الحرارة.',
-    colors: [
-      { color: 'عاجي', hex: '#EFE6D8', stocks: [6, 8, 5, 3] },
-      { color: 'بيج', hex: '#D8C3A5', stocks: [2, 4, 3, 1] },
-    ],
   },
   {
     name: 'عباية ليل مختوم بالذهب',
@@ -81,10 +69,6 @@ const PRODUCT_DEFS = [
     description:
       'طبقتان من الشيفون تمنحان انسيابية ناعمة، وتطريز ذهبي ممتد على الواجهة الأمامية يخطف الأنظار بإضاءة خفيفة. لسهرات العائلة والمناسبات الكبيرة.',
     care: 'تنظيف جاف فقط، لا يُعصر ولا يُجفف بالمجفف، يُكوى من الداخل على حرارة منخفضة.',
-    colors: [
-      { color: 'أسود', hex: '#1F1B1C', stocks: [2, 3, 4, 2] },
-      { color: 'كحلي', hex: '#1E2A44', stocks: [1, 2, 0, 1] },
-    ],
   },
   {
     name: 'عباية زيتون',
@@ -100,10 +84,6 @@ const PRODUCT_DEFS = [
     description:
       'قصة مريحة بلمسة عملية: إغلاق خفي بأزرار وإطلالة هادئة تصلح لكل يوم. لون زيتي مطفي ينسجم مع كل الأوشحة والإكسسوارات.',
     care: 'غسيل آلي على برنامج لطيف، يُكوى على حرارة منخفضة، يُفضل النشر على الشمّاعة.',
-    colors: [
-      { color: 'زيتوني', hex: '#7C8464', stocks: [3, 5, 4, 2] },
-      { color: 'رملي', hex: '#C9B79C', stocks: [2, 3, 2, 1] },
-    ],
   },
   {
     name: 'عباية شمبانيا مطرزة',
@@ -119,10 +99,6 @@ const PRODUCT_DEFS = [
     description:
       'لون شمبانيا دافئ وتطريز متناسق يلف الأكتاف والأساور بلطف. خفيفة، أنيقة، وتصلح لحفلات الزفاف والمناسبات النسائية.',
     care: 'تنظيف جاف فقط، يُحفظ مطوياً في كيس قماشي، يُكوى على حرارة منخفضة جداً.',
-    colors: [
-      { color: 'وردي شمبانيا', hex: '#E3B7B0', stocks: [2, 4, 3, 1] },
-      { color: 'ذهبي فاتح', hex: '#D9BE93', stocks: [1, 2, 2, 0] },
-    ],
   },
   {
     name: 'عباية توت بري',
@@ -138,10 +114,6 @@ const PRODUCT_DEFS = [
     description:
       'عباية لفّ كلاسيكية بحزام رفيع يبرز القوام بلطف. لون توت بري هادئ يناسب النهارات والمساءات، مع لمسة فخامة بلا مبالغة.',
     care: 'تنظيف جاف أو غسيل يدوي بماء بارد، يُكوى على حرارة منخفضة، لا يُستخدم المجفف.',
-    colors: [
-      { color: 'بني فاتح', hex: '#9A8070', stocks: [4, 3, 2, 2] },
-      { color: 'أسود', hex: '#1F1B1C', stocks: [2, 2, 1, 1] },
-    ],
   },
   {
     name: 'عباية زرقة المساء',
@@ -157,14 +129,10 @@ const PRODUCT_DEFS = [
     description:
       'كحلي عميق يليق بكل المواسم، مع خيط ذهبي دقيق يرسم حواف الأكمام. قصة عصرية مستقيمة تمنح إطلالة رسمية وهادئة.',
     care: 'تنظيف جاف، يُكوى بمكواة بخار على حرارة منخفضة، يُحفظ معلقاً.',
-    colors: [
-      { color: 'كحلي', hex: '#1E2A44', stocks: [3, 4, 2, 2] },
-      { color: 'رمادي', hex: '#6B6B73', stocks: [1, 2, 2, 1] },
-    ],
   },
 ];
 
-const SIZES = ['S', 'M', 'L', 'XL'];
+const SIZES = ['22/57', '24/58', '26/59', '28/60'];
 
 const CATEGORY_DEFS = [
   { name: 'كلاسيك', slug: 'classic', sort: 1 },
@@ -322,12 +290,12 @@ export async function seedDatabase({ force = false } = {}) {
     const imgStmt = db.prepare('INSERT INTO product_images (product_id, path, sort) VALUES (?, ?, ?)');
     const varStmt = db.prepare(
       `INSERT INTO product_variants (product_id, size, color, color_hex, stock, is_active)
-       VALUES (?, ?, ?, ?, ?, 1)`,
+       VALUES (?, ?, '', NULL, 0, 1)`,
     );
     const prodStmt = db.prepare(
       `INSERT INTO products
-        (category_id, collection_id, name, slug, description, fabric, care, price, sale_price, is_featured, is_active, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now', ?))`,
+        (category_id, collection_id, name, slug, description, fabric, care, price, sale_price, is_featured, is_offer, is_active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now', ?))`,
     );
 
     for (const p of PRODUCT_DEFS) {
@@ -342,16 +310,13 @@ export async function seedDatabase({ force = false } = {}) {
         p.price,
         p.salePrice,
         p.featured ? 1 : 0,
+        p.salePrice != null ? 1 : 0,
         `-${p.daysAgo} days`,
       );
       const productId = Number(productRes.lastInsertRowid);
       await imgStmt.run(productId, `/uploads/seed-p${p.img}-a.webp`, 0);
       await imgStmt.run(productId, `/uploads/seed-p${p.img}-b.webp`, 1);
-      for (const c of p.colors) {
-        for (let idx = 0; idx < c.stocks.length; idx += 1) {
-          await varStmt.run(productId, SIZES[idx], c.color, c.hex, c.stocks[idx]);
-        }
-      }
+      for (const size of SIZES) await varStmt.run(productId, size);
     }
 
     const testiStmt = db.prepare(

@@ -81,7 +81,7 @@ function renderOrder(order) {
                   'span',
                   { class: 'item-name' },
                   item.name,
-                  h('span', { class: 'item-meta' }, `مقاس ${item.size} • لون ${item.color} • الكمية ${item.qty}`),
+                  h('span', { class: 'item-meta' }, `مقاس ${item.size} • الكمية ${item.qty}`),
                 ),
                 h('span', { class: 'item-price' }, formatPrice(item.lineTotal ?? item.unitPrice * item.qty, currency)),
               ),
