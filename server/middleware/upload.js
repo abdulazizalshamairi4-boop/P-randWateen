@@ -8,8 +8,8 @@ import { env } from '../config/env.js';
 import { deleteUploadedFile, saveUploadedFile } from '../repositories/uploads.repo.js';
 import { AppError } from './errors.js';
 
-const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
-const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/webm']);
+const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif']);
+const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 export const MAX_IMAGES_PER_UPLOAD = 8;
@@ -21,12 +21,12 @@ function hasAllowedExtension(filename, extensions) {
 
 function imageUploadAllowed(file) {
   return ALLOWED_MIME.has(file.mimetype)
-    || hasAllowedExtension(file.originalname, ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif']);
+    || hasAllowedExtension(file.originalname, ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.heic', '.heif']);
 }
 
 function videoUploadAllowed(file) {
   return ALLOWED_VIDEO_MIME.has(file.mimetype)
-    || hasAllowedExtension(file.originalname, ['.mp4', '.webm']);
+    || hasAllowedExtension(file.originalname, ['.mp4', '.webm', '.mov']);
 }
 
 export const uploadImages = multer({
@@ -100,9 +100,9 @@ export async function processAndSaveImage(buffer) {
 export async function saveProductVideo(buffer) {
   const detected = await fileTypeFromBuffer(buffer);
   if (!detected || !ALLOWED_VIDEO_MIME.has(detected.mime)) {
-    throw new AppError(400, 'INVALID_FILE_TYPE', 'محتوى الملف ليس فيديو MP4 أو WebM صالحاً');
+    throw new AppError(400, 'INVALID_FILE_TYPE', 'محتوى الملف ليس فيديو MP4 أو WebM أو MOV صالحاً');
   }
-  const extension = detected.mime === 'video/mp4' ? 'mp4' : 'webm';
+  const extension = detected.mime === 'video/mp4' ? 'mp4' : detected.mime === 'video/quicktime' ? 'mov' : 'webm';
   const filename = `${crypto.randomBytes(16).toString('hex')}.${extension}`;
   await saveUploadedFile(filename, detected.mime, buffer);
   return { path: `/uploads/${filename}`, mime: detected.mime };

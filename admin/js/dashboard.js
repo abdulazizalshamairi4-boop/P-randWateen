@@ -578,25 +578,33 @@ function openProductModal(product) {
   let pendingVideo = null;
   let uploadingImages = false;
   let uploadingVideo = false;
-  const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+  const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'];
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
   const MAX_IMAGES_PER_PRODUCT = 12;
-  const VIDEO_TYPES = ['video/mp4', 'video/webm'];
+  const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
   const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 
   function detectedFileType(file, imageUpload) {
-    if (file.type) return file.type;
     const extension = file.name?.toLowerCase().split('.').pop();
     if (imageUpload) {
       if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg';
       if (extension === 'png') return 'image/png';
       if (extension === 'webp') return 'image/webp';
+      if (extension === 'avif') return 'image/avif';
       if (extension === 'heic') return 'image/heic';
       if (extension === 'heif') return 'image/heif';
-      return '';
     }
     if (extension === 'mp4') return 'video/mp4';
     if (extension === 'webm') return 'video/webm';
+    if (extension === 'mov') return 'video/quicktime';
+
+    const mime = String(file.type || '').toLowerCase();
+    if (imageUpload && ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'].includes(mime)) {
+      return mime === 'image/jpg' || mime === 'image/pjpeg' ? 'image/jpeg' : mime;
+    }
+    if (!imageUpload && ['video/mp4', 'video/webm', 'video/quicktime', 'application/octet-stream'].includes(mime)) {
+      return mime === 'application/octet-stream' ? '' : mime;
+    }
     return '';
   }
 
@@ -740,7 +748,7 @@ function openProductModal(product) {
 
     const fileInput = h('input', {
       type: 'file',
-      accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif',
+      accept: 'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,.heic,.heif,.avif',
       multiple: true,
       disabled: uploadingImages,
       'aria-label': 'اختيار صور من الجهاز',
@@ -792,7 +800,7 @@ function openProductModal(product) {
       h(
         'span',
         { class: 'hint' },
-        'JPEG أو PNG أو WebP أو HEIC/HEIF، حتى 5 ميجابايت للصورة. تُحوَّل الصور تلقائياً إلى WebP، والصورة الأولى هي الرئيسية في البطاقة.',
+        'JPEG أو PNG أو WebP أو AVIF أو HEIC/HEIF، حتى 5 ميجابايت للصورة. تُحوَّل الصور تلقائياً إلى WebP، والصورة الأولى هي الرئيسية في البطاقة.',
       ),
     );
   }
@@ -801,7 +809,7 @@ function openProductModal(product) {
     const video = editing?.video;
     const fileInput = h('input', {
       type: 'file',
-      accept: 'video/mp4,video/webm',
+      accept: 'video/mp4,video/webm,video/quicktime,.mov',
       disabled: uploadingVideo,
       'aria-label': 'اختيار فيديو المنتج',
       onchange: (event) => {
@@ -809,7 +817,7 @@ function openProductModal(product) {
         if (!file) return;
         if (!VIDEO_TYPES.includes(detectedFileType(file, false))) {
           pendingVideo = null;
-          showToast('الفيديوهات المسموحة: MP4 أو WebM فقط', 'error');
+          showToast('الفيديوهات المسموحة: MP4 أو WebM أو MOV فقط', 'error');
         } else if (file.size > MAX_VIDEO_BYTES) {
           pendingVideo = null;
           showToast('حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)', 'error');
@@ -828,7 +836,7 @@ function openProductModal(product) {
           muted: video.muted,
           preload: 'metadata',
         })
-      : h('p', { class: 'hint' }, 'اختياري: أضيفي فيديو للمنتج بصيغة MP4 أو WebM.');
+      : h('p', { class: 'hint' }, 'اختياري: أضيفي فيديو للمنتج بصيغة MP4 أو WebM أو MOV.');
     const removeButton = video
       ? h(
           'button',

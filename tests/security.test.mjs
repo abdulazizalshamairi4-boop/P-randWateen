@@ -396,7 +396,7 @@ test('image upload accepts real images, rejects fake files, and deletes images',
 
   const mp4 = fs.readFileSync(path.join(rootDir, 'seed-assets', 'test-video.mp4'));
   const mp4Form = new FormData();
-  mp4Form.append('video', new Blob([mp4], { type: '' }), 'test-video.mp4');
+  mp4Form.append('video', new Blob([mp4], { type: 'application/octet-stream' }), 'test-video.mp4');
   mp4Form.append('muted', 'true');
   const mp4Upload = await admin.request('POST', `/api/admin/products/${testProduct.id}/video`, { body: mp4Form });
   assert.equal(mp4Upload.status, 200, JSON.stringify(mp4Upload.data));
