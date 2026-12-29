@@ -486,6 +486,54 @@ function drawProductsView() {
   );
 }
 
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'];
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MAX_COMPRESSED_IMAGE_BYTES = 1024 * 1024;
+
+async function compressImage(file) {
+  if (file.size <= MAX_COMPRESSED_IMAGE_BYTES) return file;
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error('تعذر فتح الصورة لضغطها في هذا المتصفح. اختاري نسخة JPEG أو PNG من الجهاز.'));
+      image.src = objectUrl;
+    });
+
+    let smallestBlob = null;
+    for (const maxDimension of [1800, 1600, 1400]) {
+      const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('تعذر تجهيز الصورة للضغط في هذا المتصفح.');
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+      for (const quality of [0.82, 0.74, 0.66, 0.58]) {
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+        if (!blob) throw new Error('تعذر ضغط الصورة. حاولي اختيارها بصيغة JPEG أو PNG.');
+        smallestBlob = blob;
+        if (blob.type !== 'image/webp' || blob.size <= MAX_COMPRESSED_IMAGE_BYTES) break;
+      }
+      if (['image/webp', 'image/png'].includes(smallestBlob?.type) && smallestBlob.size <= MAX_COMPRESSED_IMAGE_BYTES) break;
+    }
+
+    if (!smallestBlob || !['image/webp', 'image/png'].includes(smallestBlob.type)) {
+      throw new Error('متصفحك لا يدعم ضغط الصورة. حدّثي المتصفح أو اختاري صورة JPEG أو PNG.');
+    }
+    if (smallestBlob.size >= file.size) return file;
+
+    const baseName = file.name.replace(/\.[^.]+$/, '');
+    const extension = smallestBlob.type === 'image/webp' ? 'webp' : 'png';
+    return new File([smallestBlob], `${baseName}.${extension}`, { type: smallestBlob.type, lastModified: file.lastModified });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 function openProductModal(product) {
   let editing = product ? { ...product } : null;
 
@@ -578,8 +626,6 @@ function openProductModal(product) {
   let pendingVideo = null;
   let uploadingImages = false;
   let uploadingVideo = false;
-  const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'];
-  const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
   const MAX_IMAGES_PER_PRODUCT = 12;
   const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
   const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
@@ -599,11 +645,10 @@ function openProductModal(product) {
     if (extension === 'mov') return 'video/quicktime';
 
     const mime = String(file.type || '').toLowerCase();
-    if (imageUpload && mime.startsWith('image/')) return mime;
-    if (imageUpload && ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'].includes(mime)) {
+    if (imageUpload && mime.startsWith('image/')) {
       return mime === 'image/jpg' || mime === 'image/pjpeg' ? 'image/jpeg' : mime;
     }
-    if (!imageUpload && mime.startsWith('video/')) return mime;
+    if (!imageUpload && VIDEO_TYPES.includes(mime)) return mime;
     if (!imageUpload && ['video/mp4', 'video/webm', 'video/quicktime', 'application/octet-stream'].includes(mime)) {
       return mime === 'application/octet-stream' ? '' : mime;
     }
@@ -631,8 +676,10 @@ function openProductModal(product) {
     const files = [...pendingFiles];
     try {
       for (const [index, file] of files.entries()) {
+        imageProgressText.textContent = `جارٍ ضغط الصورة ${index + 1} من ${files.length}…`;
+        const uploadFile = await compressImage(file);
         const formData = new FormData();
-        formData.append('images', file);
+        formData.append('images', uploadFile);
         const res = await adminUpload(
           `/api/admin/products/${editing.id}/images`,
           formData,
@@ -750,18 +797,15 @@ function openProductModal(product) {
 
     const fileInput = h('input', {
       type: 'file',
-      accept: 'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,.heic,.heif,.avif',
+      accept: `${ALLOWED_IMAGE_TYPES.join(',')},.jpg,.jpeg,.png,.webp,.avif,.heic,.heif`,
       multiple: true,
       disabled: uploadingImages,
       'aria-label': 'اختيار صور من الجهاز',
       onchange: (event) => {
         const picked = [...event.target.files];
         if (!picked.length) return;
-        if (picked.some((f) => {
-          const detected = detectedFileType(f, true);
-          return detected && !detected.startsWith('image/') ? true : !detected && !f.type?.toLowerCase().startsWith('image/');
-        })) {
-          showToast('الصور المسموحة: JPEG أو PNG أو WebP فقط', 'error');
+        if (picked.some((f) => !ALLOWED_IMAGE_TYPES.includes(detectedFileType(f, true)))) {
+          showToast('الصور المسموحة: JPEG/JPG, PNG, WebP, AVIF أو HEIC/HEIF فقط', 'error');
           pendingFiles = [];
         } else if (picked.some((f) => f.size > MAX_IMAGE_BYTES)) {
           showToast('حجم الصورة يتجاوز الحد المسموح (20 ميجابايت)', 'error');
@@ -805,7 +849,7 @@ function openProductModal(product) {
       h(
         'span',
         { class: 'hint' },
-        'JPEG أو PNG أو WebP أو AVIF أو HEIC/HEIF، حتى 20 ميجابايت للصورة. تُحوَّل الصور تلقائياً إلى WebP، والصورة الأولى هي الرئيسية في البطاقة.',
+        'JPEG/JPG أو PNG أو WebP أو AVIF أو HEIC/HEIF، حتى 20 ميجابايت للصورة. تُضغط الصور الكبيرة في المتصفح، ويحوّلها السيرفر إلى WebP.',
       ),
     );
   }
@@ -1586,10 +1630,24 @@ function openCollectionModal(collection) {
         { class: 'upload-row' },
         h('input', {
           type: 'file',
-          accept: 'image/jpeg,image/png,image/webp',
+          accept: `${ALLOWED_IMAGE_TYPES.join(',')},.jpg,.jpeg,.png,.webp,.avif,.heic,.heif`,
           'aria-label': 'اختيار صورة الغلاف',
           onchange: (event) => {
-            files.list = [...event.target.files];
+            const file = event.target.files?.[0];
+            if (!file) return;
+            const extension = file.name.toLowerCase().split('.').pop();
+            const mime = file.type.toLowerCase();
+            const normalizedMime = mime === 'image/jpg' || mime === 'image/pjpeg' ? 'image/jpeg' : mime;
+            const allowedByExtension = ['jpg', 'jpeg', 'png', 'webp', 'avif', 'heic', 'heif'].includes(extension);
+            if (!ALLOWED_IMAGE_TYPES.includes(normalizedMime) && !allowedByExtension) {
+              files.list = [];
+              showToast('الصور المسموحة: JPEG/JPG, PNG, WebP, AVIF أو HEIC/HEIF فقط', 'error');
+            } else if (file.size > MAX_IMAGE_BYTES) {
+              files.list = [];
+              showToast('حجم الصورة يتجاوز الحد المسموح (20 ميجابايت)', 'error');
+            } else {
+              files.list = [file];
+            }
           },
         }),
         h(
@@ -1604,9 +1662,10 @@ function openCollectionModal(collection) {
               }
               const btn = event.currentTarget;
               setButtonLoading(btn, true, 'جارٍ الرفع…', 'رفع الغلاف');
-              const formData = new FormData();
-              formData.append('cover', files.list[0]);
               try {
+                const compressedFile = await compressImage(files.list[0]);
+                const formData = new FormData();
+                formData.append('cover', compressedFile);
                 const res = await adminApi(`/api/admin/collections/${editing.id}/cover`, { method: 'POST', body: formData });
                 editing = res.collection;
                 coverInput.value = editing.cover_image || '';
@@ -1622,7 +1681,7 @@ function openCollectionModal(collection) {
           'رفع الغلاف',
         ),
       ),
-      h('span', { class: 'hint' }, 'تُحوَّل الصورة تلقائياً إلى WebP (حتى 20 ميجابايت).'),
+      h('span', { class: 'hint' }, 'تُضغط الصور الكبيرة في المتصفح، ويحوّلها السيرفر إلى WebP (حتى 20 ميجابايت).'),
     );
   }
   renderCoverBlock();

@@ -366,13 +366,14 @@ test('admin can create, update, hide and re-expose a product; it appears immedia
 });
 
 test('image upload accepts real images, rejects fake files, and deletes images', async () => {
-  const png = fs.readFileSync(path.join(rootDir, 'seed-assets', 'p1.jpg')); // PNG content
+  const png = fs.readFileSync(path.join(rootDir, 'seed-assets', 'p1.jpg')); // JPEG bytes with varied multipart MIME types
   const form = new FormData();
   form.append('images', new Blob([png], { type: 'image/png' }), 'sample.png');
-  form.append('images', new Blob([png], { type: '' }), 'sample-second.png');
+  form.append('images', new Blob([png], { type: 'image/pjpeg' }), 'sample-second.jpg');
+  form.append('images', new Blob([png], { type: 'image/jpg' }), 'sample-third.jpg');
   const upload = await admin.request('POST', `/api/admin/products/${testProduct.id}/images`, { body: form });
   assert.equal(upload.status, 201, JSON.stringify(upload.data));
-  assert.equal(upload.data.product.images.length, 2);
+  assert.equal(upload.data.product.images.length, 3);
   const imageId = upload.data.product.images[0].id;
   assert.match(upload.data.product.images[0].path, /^\/uploads\/[a-f0-9]{32}\.webp$/);
   let publicSettings = (await new Client().request('GET', '/api/settings/public')).data;
@@ -411,6 +412,18 @@ test('image upload accepts real images, rejects fake files, and deletes images',
   assert.equal(publicMp4.headers.get('accept-ranges'), 'bytes');
   assert.match(publicMp4.headers.get('content-range') || '', /^bytes 0-99\/1128375$/);
   assert.equal((await publicMp4.arrayBuffer()).byteLength, 100);
+  const mp4SuffixRange = await new Client().request('GET', mp4Path, {
+    raw: true,
+    headers: { Range: 'bytes=-100' },
+  });
+  assert.equal(mp4SuffixRange.status, 206);
+  assert.match(mp4SuffixRange.headers.get('content-range') || '', /^bytes 1128275-1128374\/1128375$/);
+  assert.equal((await mp4SuffixRange.arrayBuffer()).byteLength, 100);
+  const invalidMp4Range = await new Client().request('GET', mp4Path, {
+    raw: true,
+    headers: { Range: 'bytes=1128375-' },
+  });
+  assert.equal(invalidMp4Range.status, 416);
 
   const movForm = new FormData();
   movForm.append('video', new Blob([
@@ -436,11 +449,14 @@ test('image upload accepts real images, rejects fake files, and deletes images',
 
   const del = await admin.request('DELETE', `/api/admin/products/${testProduct.id}/images/${imageId}`);
   assert.equal(del.status, 200);
-  assert.equal(del.data.product.images.length, 1);
-  const secondImageId = del.data.product.images[0].id;
-  const deleteSecond = await admin.request('DELETE', `/api/admin/products/${testProduct.id}/images/${secondImageId}`);
-  assert.equal(deleteSecond.status, 200);
-  assert.equal(deleteSecond.data.product.images.length, 0);
+  assert.equal(del.data.product.images.length, 2);
+  let remainingImages = del.data.product.images;
+  for (const image of remainingImages) {
+    const deleteImage = await admin.request('DELETE', `/api/admin/products/${testProduct.id}/images/${image.id}`);
+    assert.equal(deleteImage.status, 200);
+    remainingImages = deleteImage.data.product.images;
+  }
+  assert.equal(remainingImages.length, 0);
   publicSettings = (await new Client().request('GET', '/api/settings/public')).data;
   assert.equal(publicSettings.storyProduct, null);
 
