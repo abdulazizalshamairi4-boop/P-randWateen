@@ -579,10 +579,10 @@ function openProductModal(product) {
   let uploadingImages = false;
   let uploadingVideo = false;
   const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'];
-  const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+  const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
   const MAX_IMAGES_PER_PRODUCT = 12;
   const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
-  const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+  const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 
   function detectedFileType(file, imageUpload) {
     const extension = file.name?.toLowerCase().split('.').pop();
@@ -599,9 +599,11 @@ function openProductModal(product) {
     if (extension === 'mov') return 'video/quicktime';
 
     const mime = String(file.type || '').toLowerCase();
+    if (imageUpload && mime.startsWith('image/')) return mime;
     if (imageUpload && ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'].includes(mime)) {
       return mime === 'image/jpg' || mime === 'image/pjpeg' ? 'image/jpeg' : mime;
     }
+    if (!imageUpload && mime.startsWith('video/')) return mime;
     if (!imageUpload && ['video/mp4', 'video/webm', 'video/quicktime', 'application/octet-stream'].includes(mime)) {
       return mime === 'application/octet-stream' ? '' : mime;
     }
@@ -677,7 +679,7 @@ function openProductModal(product) {
     try {
       const file = pendingVideo;
       if (file.size > MAX_VIDEO_BYTES) {
-        throw new Error('حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)');
+        throw new Error('حجم الفيديو يتجاوز الحد المسموح (100 ميجابايت)');
       }
       const formData = new FormData();
       formData.append('video', file);
@@ -755,11 +757,14 @@ function openProductModal(product) {
       onchange: (event) => {
         const picked = [...event.target.files];
         if (!picked.length) return;
-        if (picked.some((f) => !IMAGE_TYPES.includes(detectedFileType(f, true)))) {
+        if (picked.some((f) => {
+          const detected = detectedFileType(f, true);
+          return detected && !detected.startsWith('image/') ? true : !detected && !f.type?.toLowerCase().startsWith('image/');
+        })) {
           showToast('الصور المسموحة: JPEG أو PNG أو WebP فقط', 'error');
           pendingFiles = [];
         } else if (picked.some((f) => f.size > MAX_IMAGE_BYTES)) {
-          showToast('حجم الصورة يتجاوز الحد المسموح (5 ميجابايت)', 'error');
+          showToast('حجم الصورة يتجاوز الحد المسموح (20 ميجابايت)', 'error');
           pendingFiles = [];
         } else if ((editing?.images?.length || 0) + picked.length > MAX_IMAGES_PER_PRODUCT) {
           showToast(`الحد الأقصى ${MAX_IMAGES_PER_PRODUCT} صورة للمنتج الواحد`, 'error');
@@ -800,7 +805,7 @@ function openProductModal(product) {
       h(
         'span',
         { class: 'hint' },
-        'JPEG أو PNG أو WebP أو AVIF أو HEIC/HEIF، حتى 5 ميجابايت للصورة. تُحوَّل الصور تلقائياً إلى WebP، والصورة الأولى هي الرئيسية في البطاقة.',
+        'JPEG أو PNG أو WebP أو AVIF أو HEIC/HEIF، حتى 20 ميجابايت للصورة. تُحوَّل الصور تلقائياً إلى WebP، والصورة الأولى هي الرئيسية في البطاقة.',
       ),
     );
   }
@@ -815,12 +820,12 @@ function openProductModal(product) {
       onchange: (event) => {
         const file = event.target.files?.[0];
         if (!file) return;
-        if (!VIDEO_TYPES.includes(detectedFileType(file, false))) {
+        if (!VIDEO_TYPES.includes(detectedFileType(file, false)) && !String(file.type || '').toLowerCase().startsWith('video/')) {
           pendingVideo = null;
           showToast('الفيديوهات المسموحة: MP4 أو WebM أو MOV فقط', 'error');
         } else if (file.size > MAX_VIDEO_BYTES) {
           pendingVideo = null;
-          showToast('حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)', 'error');
+          showToast('حجم الفيديو يتجاوز الحد المسموح (100 ميجابايت)', 'error');
         } else {
           pendingVideo = file;
         }
@@ -1617,7 +1622,7 @@ function openCollectionModal(collection) {
           'رفع الغلاف',
         ),
       ),
-      h('span', { class: 'hint' }, 'تُحوَّل الصورة تلقائياً إلى WebP (حتى 5 ميجابايت).'),
+      h('span', { class: 'hint' }, 'تُحوَّل الصورة تلقائياً إلى WebP (حتى 20 ميجابايت).'),
     );
   }
   renderCoverBlock();

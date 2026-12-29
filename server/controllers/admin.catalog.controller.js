@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { AppError, asyncHandler } from '../middleware/errors.js';
 import { intQueryParam } from '../middleware/validate.js';
 import { processAndSaveImage, removeUploadedFile, saveProductVideo } from '../middleware/upload.js';
+import { logger } from '../middleware/logger.js';
 import {
   addProductImage,
   createProduct,
@@ -113,6 +114,11 @@ export const uploadProductImagesHandler = asyncHandler(async (req, res) => {
   const existing = await findProductAdminById(id);
   if (!existing) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'المنتج غير موجود');
   const files = req.files || [];
+  logger.info({
+    productId: id,
+    fileCount: files.length,
+    files: files.map((file) => ({ name: file.originalname, mime: file.mimetype, size: file.size })),
+  }, 'product image upload received');
   if (!files.length) throw new AppError(400, 'NO_FILES', 'لم يتم اختيار أي صورة');
   const current = await countProductImages(id);
   if (current + files.length > MAX_IMAGES_PER_PRODUCT) {
@@ -149,6 +155,12 @@ export const uploadProductVideoHandler = asyncHandler(async (req, res) => {
   const existing = await findProductAdminById(id);
   if (!existing) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'المنتج غير موجود');
   if (!req.file) throw new AppError(400, 'NO_FILES', 'لم يتم اختيار فيديو');
+  logger.info({
+    productId: id,
+    name: req.file.originalname,
+    mime: req.file.mimetype,
+    size: req.file.size,
+  }, 'product video upload received');
 
   const saved = await saveProductVideo(req.file.buffer);
   try {

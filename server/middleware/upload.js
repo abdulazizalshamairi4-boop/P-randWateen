@@ -10,8 +10,8 @@ import { AppError } from './errors.js';
 
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif']);
 const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 export const MAX_IMAGES_PER_UPLOAD = 8;
 
 function hasAllowedExtension(filename, extensions) {
@@ -21,11 +21,13 @@ function hasAllowedExtension(filename, extensions) {
 
 function imageUploadAllowed(file) {
   return ALLOWED_MIME.has(file.mimetype)
+    || String(file.mimetype || '').toLowerCase().startsWith('image/')
     || hasAllowedExtension(file.originalname, ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.heic', '.heif']);
 }
 
 function videoUploadAllowed(file) {
   return ALLOWED_VIDEO_MIME.has(file.mimetype)
+    || String(file.mimetype || '').toLowerCase().startsWith('video/')
     || hasAllowedExtension(file.originalname, ['.mp4', '.webm', '.mov']);
 }
 

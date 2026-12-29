@@ -412,6 +412,15 @@ test('image upload accepts real images, rejects fake files, and deletes images',
   assert.match(publicMp4.headers.get('content-range') || '', /^bytes 0-99\/1128375$/);
   assert.equal((await publicMp4.arrayBuffer()).byteLength, 100);
 
+  const movForm = new FormData();
+  movForm.append('video', new Blob([
+    Buffer.from([0, 0, 0, 20, 102, 116, 121, 112, 113, 116, 32, 32, 0, 0, 0, 0, 113, 116, 32, 32]),
+  ], { type: 'application/octet-stream' }), 'test-video.mov');
+  movForm.append('muted', 'false');
+  const movUpload = await admin.request('POST', `/api/admin/products/${testProduct.id}/video`, { body: movForm });
+  assert.equal(movUpload.status, 200, JSON.stringify(movUpload.data));
+  assert.match(movUpload.data.product.video.path, /^\/uploads\/[a-f0-9]{32}\.mov$/);
+
   const webm = fs.readFileSync(path.join(rootDir, 'seed-assets', 'test-video.webm'));
   const webmForm = new FormData();
   webmForm.append('video', new Blob([webm], { type: '' }), 'test-video.webm');
