@@ -96,6 +96,7 @@ export function adminUpload(path, formData, onProgress = () => {}) {
 
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    xhr.timeout = 10 * 60 * 1000;
     xhr.open('POST', path);
     xhr.withCredentials = true;
     for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
@@ -104,7 +105,13 @@ export function adminUpload(path, formData, onProgress = () => {}) {
       if (event.lengthComputable) onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
     });
     xhr.upload.addEventListener('load', () => onProgress(100));
-    xhr.addEventListener('error', () => reject(new AdminApiError(0, 'NETWORK_ERROR', NETWORK_MESSAGE)));
+    xhr.addEventListener('error', () => {
+      const message = navigator.onLine
+        ? 'تعذر الوصول إلى الخادم. قد تكون البيانات الخلوية ضعيفة أو الخادم غير متاح مؤقتاً.'
+        : 'الجهاز غير متصل بالإنترنت. اتصلي بالشبكة ثم حاولي مرة أخرى.';
+      reject(new AdminApiError(0, 'NETWORK_ERROR', message));
+    });
+    xhr.addEventListener('timeout', () => reject(new AdminApiError(0, 'UPLOAD_TIMEOUT', 'انتهت مهلة الرفع. حاولي باستخدم شبكة أقوى أو ملفاً أصغر.')));
     xhr.addEventListener('abort', () => reject(new AdminApiError(0, 'UPLOAD_ABORTED', 'تم إلغاء الرفع')));
     xhr.addEventListener('load', () => {
       let data = null;

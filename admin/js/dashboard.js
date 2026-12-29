@@ -298,79 +298,6 @@ async function renderOverview() {
   );
 }
 
-async function encodeMutedVideo(file) {
-  const objectUrl = URL.createObjectURL(file);
-  const video = document.createElement('video');
-  video.muted = true;
-  video.playsInline = true;
-  video.preload = 'auto';
-  video.src = objectUrl;
-  const timeoutMs = 5 * 60 * 1000;
-  let captured;
-  let videoOnly;
-  let recorder;
-  try {
-    await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('استغرق تجهيز الفيديو وقتاً طويلاً. استخدمي فيديو أقصر أو ارفعيه مع الصوت.')), timeoutMs);
-      const cleanup = () => clearTimeout(timeout);
-      video.addEventListener('loadedmetadata', resolve, { once: true });
-      video.addEventListener('loadedmetadata', cleanup, { once: true });
-      video.addEventListener('error', () => {
-        cleanup();
-        reject(new Error('تعذر قراءة الفيديو المحدد'));
-      }, { once: true });
-      video.load();
-    });
-    const capture = video.captureStream || video.mozCaptureStream;
-    if (!capture || typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
-      throw new Error('إزالة الصوت غير مدعومة في هذا المتصفح. اختاري «مع صوت» أو استخدمي متصفحاً أحدث.');
-    }
-    captured = capture.call(video);
-    const tracks = captured.getVideoTracks();
-    if (!tracks.length) throw new Error('تعذر استخراج مسار الفيديو');
-    videoOnly = new MediaStream(tracks);
-    const mimeType = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
-      .find((type) => MediaRecorder.isTypeSupported(type));
-    if (!mimeType) throw new Error('لا يوجد ترميز فيديو WebM مدعوم في هذا المتصفح');
-
-    recorder = new MediaRecorder(videoOnly, { mimeType, videoBitsPerSecond: 1_200_000 });
-    const chunks = [];
-    const recorded = new Promise((resolve, reject) => {
-      recorder.addEventListener('dataavailable', (event) => {
-        if (event.data.size) chunks.push(event.data);
-      });
-      recorder.addEventListener('error', () => reject(new Error('تعذر ضغط الفيديو')), { once: true });
-      recorder.addEventListener('stop', () => resolve(new Blob(chunks, { type: recorder.mimeType })), { once: true });
-    });
-    recorder.start(500);
-    await video.play();
-    await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('استغرق تحويل الفيديو وقتاً طويلاً. استخدمي فيديو أقصر أو ارفعيه مع الصوت.')), timeoutMs);
-      const cleanup = () => clearTimeout(timeout);
-      video.addEventListener('ended', () => {
-        cleanup();
-        resolve();
-      }, { once: true });
-      video.addEventListener('error', () => {
-        cleanup();
-        reject(new Error('تعذر تحويل الفيديو'));
-      }, { once: true });
-    });
-    if (recorder.state === 'recording') recorder.stop();
-    const output = await recorded;
-    if (!output.size) throw new Error('لم ينتج عن ضغط الفيديو ملف صالح');
-    const baseName = file.name.replace(/\.[^.]+$/, '') || 'product-video';
-    return new File([output], `${baseName}.webm`, { type: output.type });
-  } finally {
-    if (recorder?.state === 'recording') recorder.stop();
-    videoOnly?.getTracks().forEach((track) => track.stop());
-    captured?.getTracks().forEach((track) => track.stop());
-    video.pause();
-    video.removeAttribute('src');
-    URL.revokeObjectURL(objectUrl);
-  }
-}
-
 /* =================== PRODUCTS =================== */
 
 async function fetchProductMeta() {
@@ -651,7 +578,7 @@ function openProductModal(product) {
   let pendingVideo = null;
   let uploadingImages = false;
   let uploadingVideo = false;
-  const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+  const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
   const MAX_IMAGES_PER_PRODUCT = 12;
   const VIDEO_TYPES = ['video/mp4', 'video/webm'];
@@ -664,6 +591,8 @@ function openProductModal(product) {
       if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg';
       if (extension === 'png') return 'image/png';
       if (extension === 'webp') return 'image/webp';
+      if (extension === 'heic') return 'image/heic';
+      if (extension === 'heif') return 'image/heif';
       return '';
     }
     if (extension === 'mp4') return 'video/mp4';
@@ -675,14 +604,6 @@ function openProductModal(product) {
   const imageProgressText = h('span', { class: 'hint', hidden: true });
   const videoProgress = h('progress', { class: 'upload-progress', max: '100', value: '0', hidden: true, 'aria-label': 'تقدم رفع الفيديو' });
   const videoProgressText = h('span', { class: 'hint', hidden: true });
-  const videoAudioSelect = select(
-    {},
-    [
-      { value: 'muted', label: 'رفع الفيديو بدون صوت (موصى به لتوفير التخزين)', selected: true },
-      { value: 'with-sound', label: 'مع صوت' },
-    ],
-  );
-
   async function uploadPendingImages(btn, { throwOnError = false, showSuccess = true, refresh = true } = {}) {
     if (uploadingImages || !pendingFiles.length) return;
     if (!editing) {
@@ -744,16 +665,15 @@ function openProductModal(product) {
     videoProgress.hidden = false;
     videoProgressText.hidden = false;
     videoProgress.value = 0;
-    const removeAudio = videoAudioSelect.value === 'muted';
-    videoProgressText.textContent = removeAudio ? 'جارٍ إزالة الصوت وضغط الفيديو…' : 'جارٍ تجهيز الفيديو…';
+    videoProgressText.textContent = 'جارٍ رفع الفيديو: 0٪';
     try {
-      const file = removeAudio ? await encodeMutedVideo(pendingVideo) : pendingVideo;
+      const file = pendingVideo;
       if (file.size > MAX_VIDEO_BYTES) {
-        throw new Error('حجم الفيديو بعد التجهيز يتجاوز الحد المسموح (50 ميجابايت)');
+        throw new Error('حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)');
       }
       const formData = new FormData();
       formData.append('video', file);
-      formData.append('muted', String(removeAudio));
+      formData.append('muted', 'false');
       videoProgressText.textContent = 'جارٍ رفع الفيديو: 0٪';
       const res = await adminUpload(
         `/api/admin/products/${editing.id}/video`,
@@ -820,7 +740,7 @@ function openProductModal(product) {
 
     const fileInput = h('input', {
       type: 'file',
-      accept: 'image/jpeg,image/png,image/webp',
+      accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif',
       multiple: true,
       disabled: uploadingImages,
       'aria-label': 'اختيار صور من الجهاز',
@@ -872,7 +792,7 @@ function openProductModal(product) {
       h(
         'span',
         { class: 'hint' },
-        'JPEG أو PNG أو WebP، حتى 5 ميجابايت للصورة. تُحوَّل الصور تلقائياً إلى WebP، والصورة الأولى هي الرئيسية في البطاقة.',
+        'JPEG أو PNG أو WebP أو HEIC/HEIF، حتى 5 ميجابايت للصورة. تُحوَّل الصور تلقائياً إلى WebP، والصورة الأولى هي الرئيسية في البطاقة.',
       ),
     );
   }
@@ -939,13 +859,11 @@ function openProductModal(product) {
         disabled: uploadingVideo || !pendingVideo || !editing,
         onclick: () => uploadPendingVideo(),
       },
-      uploadingVideo ? 'جارٍ تجهيز الفيديو ورفعه…' : 'رفع الفيديو',
+      uploadingVideo ? 'جارٍ رفع الفيديو…' : 'رفع الفيديو',
     );
-    videoAudioSelect.disabled = uploadingVideo;
     videoSection.replaceChildren(
       h('h3', {}, 'فيديو المنتج'),
       videoPreview,
-      videoAudioSelect,
       fileInput,
       pendingVideo ? h('span', { class: 'hint' }, `الفيديو المحدد: ${pendingVideo.name}`) : null,
       !editing && pendingVideo ? h('span', { class: 'hint' }, 'سيُرفع الفيديو بعد حفظ المنتج.') : null,

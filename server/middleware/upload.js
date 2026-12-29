@@ -8,7 +8,7 @@ import { env } from '../config/env.js';
 import { deleteUploadedFile, saveUploadedFile } from '../repositories/uploads.repo.js';
 import { AppError } from './errors.js';
 
-const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 const ALLOWED_VIDEO_MIME = new Set(['video/mp4', 'video/webm']);
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
@@ -21,7 +21,7 @@ function hasAllowedExtension(filename, extensions) {
 
 function imageUploadAllowed(file) {
   return ALLOWED_MIME.has(file.mimetype)
-    || hasAllowedExtension(file.originalname, ['.jpg', '.jpeg', '.png', '.webp']);
+    || hasAllowedExtension(file.originalname, ['.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif']);
 }
 
 function videoUploadAllowed(file) {
@@ -71,7 +71,15 @@ export const uploadProductVideo = multer({
  */
 export async function processAndSaveImage(buffer) {
   const detected = await fileTypeFromBuffer(buffer);
-  if (!detected || !ALLOWED_MIME.has(detected.mime)) {
+  let metadata = null;
+  try {
+    metadata = await sharp(buffer, { limitInputPixels: 40_000_000, failOn: 'none' }).metadata();
+  } catch {
+    metadata = null;
+  }
+  const validType = detected?.mime && ALLOWED_MIME.has(detected.mime);
+  const validHeif = metadata?.format === 'heif';
+  if (!validType && !validHeif) {
     throw new AppError(400, 'INVALID_FILE_TYPE', 'محتوى الملف ليس صورة JPEG أو PNG أو WebP صالحة');
   }
   const filename = `${crypto.randomBytes(16).toString('hex')}.webp`;
