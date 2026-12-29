@@ -8,7 +8,7 @@ import { AppError } from '../middleware/errors.js';
  * The file bytes never pass through this server. The server only signs the
  * upload and later verifies the CDN link before saving it to the database.
  */
-export const MAX_DIRECT_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_DIRECT_IMAGE_BYTES = 20 * 1024 * 1024;
 export const MAX_DIRECT_VIDEO_BYTES = 50 * 1024 * 1024;
 
 export const RAPIDFILE_CDN_RE =
@@ -100,8 +100,8 @@ export async function createDirectUpload({ kind, name, size, type }) {
       400,
       'FILE_TOO_LARGE',
       kind === 'image'
-        ? 'حجم الصورة يتجاوز الحد المسموح (10 ميجابايت)'
-        : 'حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)',
+        ? `حجم الصورة يتجاوز الحد المسموح (${Math.round(resolved.maxBytes / (1024 * 1024))} ميجابايت)`
+        : `حجم الفيديو يتجاوز الحد المسموح (${Math.round(resolved.maxBytes / (1024 * 1024))} ميجابايت)`,
     );
   }
 

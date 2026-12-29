@@ -489,7 +489,6 @@ function drawProductsView() {
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif'];
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-const MAX_COMPRESSED_IMAGE_BYTES = 1024 * 1024;
 
 const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
@@ -569,48 +568,8 @@ async function uploadMediaDirect(file, kind, mime, onProgress) {
 }
 
 async function compressImage(file) {
-  if (file.size <= MAX_COMPRESSED_IMAGE_BYTES) return file;
-
-  const objectUrl = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    await new Promise((resolve, reject) => {
-      image.onload = resolve;
-      image.onerror = () => reject(new Error('تعذر فتح الصورة لضغطها في هذا المتصفح. اختاري نسخة JPEG أو PNG من الجهاز.'));
-      image.src = objectUrl;
-    });
-
-    let smallestBlob = null;
-    for (const maxDimension of [1800, 1600, 1400, 1200]) {
-      const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('تعذر تجهيز الصورة للضغط في هذا المتصفح.');
-      context.fillStyle = '#ffffff';
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-
-      for (const quality of [0.84, 0.76, 0.68, 0.6, 0.52]) {
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
-        if (!blob) throw new Error('تعذر ضغط الصورة. حاولي اختيارها بصيغة JPEG أو PNG.');
-        smallestBlob = blob;
-        if (blob.size <= MAX_COMPRESSED_IMAGE_BYTES) break;
-      }
-      if (smallestBlob?.size <= MAX_COMPRESSED_IMAGE_BYTES) break;
-    }
-
-    if (!smallestBlob || smallestBlob.type !== 'image/jpeg') {
-      throw new Error('متصفحك لا يدعم ضغط الصورة. حدّثي المتصفح أو اختاري صورة JPEG أو PNG.');
-    }
-    if (smallestBlob.size >= file.size) return file;
-
-    const baseName = file.name.replace(/\.[^.]+$/, '');
-    return new File([smallestBlob], `${baseName}.jpg`, { type: 'image/jpeg', lastModified: file.lastModified });
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
+  // Upload the image exactly as selected: no resizing, no conversion, no re-encoding.
+  return file;
 }
 
 function openProductModal(product) {
@@ -753,7 +712,7 @@ function openProductModal(product) {
     const files = [...pendingFiles];
     try {
       for (const [index, file] of files.entries()) {
-        imageProgressText.textContent = `جارٍ ضغط الصورة ${index + 1} من ${files.length}…`;
+        imageProgressText.textContent = `جارٍ تجهيز الصورة ${index + 1} من ${files.length}…`;
         const compressed = await compressImage(file);
         const direct = await uploadMediaDirect(compressed, 'image', mediaMime(compressed, 'image'), (percent) => {
           imageProgress.value = percent;
