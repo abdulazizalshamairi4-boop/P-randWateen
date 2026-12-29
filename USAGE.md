@@ -45,35 +45,30 @@ npm start
 
 الموقع خادم Node.js واحد يخدم الـ API والواجهة معاً، فيمكن نشره على أي استضافة تدعم Node.js (مثل VPS أو منصات الاستضافة السحابية).
 
-### النشر على Railway (مجاني)
+### النشر على Enzonic
 
-هذه أسهل طريقة لنشر الموقع مجاناً مع حفظ البيانات والصور.
-
-1. **ارفعي المشروع إلى GitHub.** تأكدي أن المستودع يحتوي الملفات الجديدة: `railway.toml` و`.node-version` و`server/config/env.js` المعدّل. لا ترفعي `.env` ولا `node_modules` ولا `wateen.db` ولا `uploads`.
-2. **أنشئي مشروعاً على Railway:** ادخلي إلى [railway.app](https://railway.app) بحساب GitHub، ثم **New Project → Deploy from GitHub repo** واختاري مستودع `wateen`.
-3. **أضيفي قرصاً دائماً (Volume):** من صفحة الخدمة افتحي تبويب **Volumes** (أو **Data**) ← **Add Volume**، واكتبي مسار التثبيت (Mount Path): `/data`.
-4. **أضيفي متغيرات البيئة:** من تبويب **Variables** أضيفي ما يلي (يمكن استخدام **Raw Editor** ولصق الكل مرة واحدة):
+1. **ارفعي المشروع إلى GitHub** (بدون `.env` و`node_modules` و`wateen.db`).
+2. **اربطي المستودع في Enzonic Deploy.** التطبيق يعمل في وضع الخادم (Server mode).
+3. **أنشئي قاعدة libSQL في Enzonic Databases** وانسخي رابط الاتصال والرمز.
+4. **أنشئي مفتاح Rapidfile** من [api.rapidfile.cc](https://api.rapidfile.cc) لتخزين الصور والفيديو.
+5. **أضيفي متغيرات البيئة في Enzonic Deploy:**
    ```env
    NODE_ENV=production
-   APP_ORIGIN=https://your-domain.up.railway.app
+   APP_ORIGIN=https://your-domain.enzonic.dev
    SESSION_SECRET=سلسلة عشوائية طويلة
    CSRF_SECRET=سلسلة عشوائية طويلة
+   TOTP_ENC_KEY=سلسلة عشوائية طويلة
    ADMIN_USERNAME=admin
    ADMIN_EMAIL=admin@wateen.store
    ADMIN_PASSWORD=كلمة-مرور-قوية
-   DB_PATH=/data/wateen.db
-   UPLOADS_DIR=/data/uploads
+   LIBSQL_URL=libsql://...
+   LIBSQL_AUTH_TOKEN=...
+   RAPIDFILE_SECRET_KEY=rk_live_...
    ```
-   لتوليد سلسلة عشوائية على ويندوز شغّلي في الطرفية:
-   ```bash
-   node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
-   ```
-   واستخدميها لكل من `SESSION_SECRET` و`CSRF_SECRET`. لا تضبطي `PORT` — Railway يضبطه تلقائياً.
-5. **أنشئي رابط الموقع:** من **Settings → Networking → Generate Domain**، انسخي الرابط (يبدأ بـ `https://`) وضعيه في قيمة `APP_ORIGIN`، ثم اضغطي **Redeploy** من تبويب **Deployments**.
-6. **تحققي من التشغيل:** افتحي الرابط. عند أول تشغيل تُنشأ قاعدة البيانات والمنتجات التجريبية وحساب المدير تلقائياً (تظهر في السجلات رسالة `[seed] Database seeded`).
-7. **لوحة الإدارة:** افتحي `الرابط/admin/dashboard.html` وسجّلي الدخول باسم `ADMIN_USERNAME` وكلمة المرور التي وضعتِها، ثم أكملي إعداد التحقق بخطوتين.
+6. **تحققي من التشغيل:** افتحي الرابط. عند أول تشغيل تُنشأ الجداول والبيانات التجريبية وحساب المدير تلقائياً.
+7. **لوحة الإدارة:** افتحي `الرابط/admin/dashboard.html` وسجّلي الدخول باسم `ADMIN_USERNAME` وكلمة المرور التي وضعتِها.
 
-> ملاحظات الخطة المجانية: مساحة القرص 0.5 غيغابايت، والخدمة تنام بعد 5–10 دقائق من عدم الاستخدام ثم تستيقظ عند أول زيارة، وتبقى البيانات محفوظة. لأخذ نسخة احتياطية حمّلي الملفات من مسار `/data`.
+> الخطة المجانية: الخادم 512 ميجابايت وينام بعد 15 دقيقة خمول. لذلك تُرفع الصور والفيديو من المتصفح مباشرة إلى Rapidfile، ولا تمر عبر الخادم ولا تُخزَّن في قاعدة البيانات.
 
 ### الخطوات الأساسية (استضافة عامة)
 
@@ -89,7 +84,9 @@ npm start
    ADMIN_USERNAME=admin
    ADMIN_EMAIL=admin@your-domain.com
    ADMIN_PASSWORD=كلمة-مرور-قوية
-   DB_PATH=./server/db/wateen.db
+   LIBSQL_URL=libsql://...
+   LIBSQL_AUTH_TOKEN=...
+   RAPIDFILE_SECRET_KEY=rk_live_...
    UPLOADS_DIR=./uploads
    ```
    لتوليد القيم العشوائية: `openssl rand -hex 48`

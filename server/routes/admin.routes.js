@@ -20,6 +20,7 @@ import {
   deleteProductVideoHandler,
   deleteTestimonialHandler,
   listCategoriesAdminHandler,
+  signUploadHandler,
   listCollectionsAdminHandler,
   listProductsAdminHandler,
   listTestimonialsAdminHandler,
@@ -53,6 +54,7 @@ import {
   settingsBody,
   testimonialBody,
   twoFaBody,
+  uploadSignBody,
 } from './validators.js';
 
 const router = Router();
@@ -68,6 +70,9 @@ router.get('/me', ...meHandler);
 router.post('/password', requireAdmin, validate(passwordBody), changePasswordHandler[1]);
 
 router.get('/stats', statsHandler);
+
+// Uploads (signed direct uploads to Rapidfile; falls back to local upload when not configured)
+router.post('/uploads/sign', validate(uploadSignBody), signUploadHandler);
 
 // Products
 router.get('/products', listProductsAdminHandler);

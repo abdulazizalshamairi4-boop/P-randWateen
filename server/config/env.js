@@ -41,6 +41,8 @@ export const env = {
   dbPath: path.resolve(rootDir, process.env.DB_PATH || './server/db/wateen.db'),
   libsqlUrl: (process.env.LIBSQL_URL || '').trim(),
   libsqlAuthToken: (process.env.LIBSQL_AUTH_TOKEN || '').trim(),
+  rapidfileKey: (process.env.RAPIDFILE_SECRET_KEY || '').trim(),
+  rapidfileApiUrl: (process.env.RAPIDFILE_API_URL || 'https://api.rapidfile.cc/v1').replace(/\/+$/, ''),
   distDir: path.join(rootDir, 'dist'),
   adminDir: path.join(rootDir, 'admin'),
   uploadsDir: path.resolve(rootDir, process.env.UPLOADS_DIR || './uploads'),

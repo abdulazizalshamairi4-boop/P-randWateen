@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { fileTypeFromBuffer } from 'file-type';
 import { env } from '../config/env.js';
 import { deleteUploadedFile, saveUploadedFile } from '../repositories/uploads.repo.js';
+import { deleteRemoteUpload } from '../services/media.service.js';
 import { AppError } from './errors.js';
 
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif']);
@@ -14,8 +15,9 @@ const IMAGE_MIME_ALIASES = new Map([
   ['image/jpg', 'image/jpeg'],
   ['image/pjpeg', 'image/jpeg'],
 ]);
-export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+// Fallback limits when Rapidfile direct uploads are not configured.
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 10 * 1024 * 1024;
 export const MAX_IMAGES_PER_UPLOAD = 8;
 
 function hasAllowedExtension(filename, extensions) {
@@ -114,7 +116,12 @@ export async function saveProductVideo(buffer) {
 }
 
 export async function removeUploadedFile(publicPath) {
-  if (!publicPath || !publicPath.startsWith('/uploads/')) return;
+  if (!publicPath) return;
+  if (typeof publicPath === 'string' && publicPath.startsWith('https://')) {
+    await deleteRemoteUpload(publicPath);
+    return;
+  }
+  if (!publicPath.startsWith('/uploads/')) return;
   const base = path.basename(publicPath);
   await deleteUploadedFile(base);
   const target = path.join(env.uploadsDir, base);

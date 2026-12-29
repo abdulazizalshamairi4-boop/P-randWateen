@@ -457,6 +457,26 @@ test('image upload accepts real images, rejects fake files, and deletes images',
     remainingImages = deleteImage.data.product.images;
   }
   assert.equal(remainingImages.length, 0);
+
+  // Direct uploads: signing requires an admin; without Rapidfile the server reports local fallback and refuses CDN links.
+  const guestSign = await new Client().request('POST', '/api/admin/uploads/sign', {
+    body: { kind: 'image', name: 'a.png', size: 100, type: 'image/png' },
+  });
+  assert.equal(guestSign.status, 401);
+  const badSign = await admin.request('POST', '/api/admin/uploads/sign', {
+    body: { kind: 'file', name: 'a.png', size: 100, type: 'image/png' },
+  });
+  assert.equal(badSign.status, 400);
+  const sign = await admin.request('POST', '/api/admin/uploads/sign', {
+    body: { kind: 'image', name: 'a.png', size: 100, type: 'image/png' },
+  });
+  assert.equal(sign.status, 200);
+  assert.equal(sign.data.storage, 'local');
+  const remoteAttach = await admin.request('POST', `/api/admin/products/${testProduct.id}/images`, {
+    body: { url: 'https://cdn.rapidfile.cc/AbCdEf1234/pic.webp' },
+  });
+  assert.equal(remoteAttach.status, 503);
+  assert.equal(remoteAttach.data.error.code, 'UPLOAD_STORAGE_NOT_CONFIGURED');
   publicSettings = (await new Client().request('GET', '/api/settings/public')).data;
   assert.equal(publicSettings.storyProduct, null);
 

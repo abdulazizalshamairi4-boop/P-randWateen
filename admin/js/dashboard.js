@@ -1,4 +1,5 @@
 import { adminApi, adminUpload } from './api.js';
+import { uploadFile, UploadError } from './rapidfile-sdk.js';
 import { initAdminTheme } from './theme.js';
 import {
   h,
@@ -490,6 +491,67 @@ const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/pn
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_COMPRESSED_IMAGE_BYTES = 1024 * 1024;
 
+const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_LOCAL_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_LOCAL_VIDEO_BYTES = 10 * 1024 * 1024;
+
+function mediaMime(file, kind) {
+  const extension = String(file.name || '').toLowerCase().split('.').pop();
+  if (kind === 'image') {
+    if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg';
+    if (extension === 'png') return 'image/png';
+    if (extension === 'webp') return 'image/webp';
+    if (extension === 'avif') return 'image/avif';
+    if (extension === 'heic') return 'image/heic';
+    if (extension === 'heif') return 'image/heif';
+    const mime = String(file.type || '').toLowerCase();
+    return mime === 'image/jpg' || mime === 'image/pjpeg' ? 'image/jpeg' : mime;
+  }
+  if (extension === 'mp4') return 'video/mp4';
+  if (extension === 'webm') return 'video/webm';
+  if (extension === 'mov') return 'video/quicktime';
+  const mime = String(file.type || '').toLowerCase();
+  return VIDEO_TYPES.includes(mime) ? mime : '';
+}
+
+/**
+ * Uploads one file straight to Rapidfile when configured, with real progress.
+ * Returns { storage: 'rapidfile', url } or { storage: 'local', limits } when the caller must use the server upload.
+ */
+async function uploadMediaDirect(file, kind, mime, onProgress) {
+  const sign = await adminApi('/api/admin/uploads/sign', {
+    method: 'POST',
+    body: {
+      kind,
+      name: file.name || (kind === 'image' ? 'image' : 'video'),
+      size: file.size,
+      type: mime || '',
+    },
+  });
+  if (sign?.storage !== 'rapidfile') {
+    return { storage: 'local', limits: sign?.limits || null };
+  }
+  try {
+    const uploaded = await uploadFile(file, {
+      getUpload: async () => sign,
+      onProgress: ({ percent }) => onProgress(Math.min(100, Math.round(percent))),
+    });
+    if (!uploaded?.url) throw new Error('تعذر تجهيز رابط الملف بعد الرفع');
+    return { storage: 'rapidfile', url: uploaded.url };
+  } catch (err) {
+    if (err?.name === 'AbortError') throw new Error('تم إلغاء الرفع');
+    if (err instanceof UploadError) {
+      if (err.status === 0) throw new Error('انقطع الاتصال أثناء رفع الملف. تحققي من الشبكة ثم حاولي مرة أخرى.');
+      if (err.status === 413) throw new Error('حجم الملف أكبر من الحد المسموح.');
+      if (err.status === 429) throw new Error('خدمة رفع الملفات مشغولة. انتظري قليلاً ثم حاولي مرة أخرى.');
+      if (err.status >= 500) throw new Error('خدمة رفع الملفات غير متاحة مؤقتاً. حاولي مرة أخرى.');
+      throw new Error(err.message || 'تعذر رفع الملف');
+    }
+    throw err;
+  }
+}
+
 async function compressImage(file) {
   if (file.size <= MAX_COMPRESSED_IMAGE_BYTES) return file;
 
@@ -627,8 +689,6 @@ function openProductModal(product) {
   let uploadingImages = false;
   let uploadingVideo = false;
   const MAX_IMAGES_PER_PRODUCT = 12;
-  const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
-  const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 
   function detectedFileType(file, imageUpload) {
     const extension = file.name?.toLowerCase().split('.').pop();
@@ -677,17 +737,34 @@ function openProductModal(product) {
     try {
       for (const [index, file] of files.entries()) {
         imageProgressText.textContent = `جارٍ ضغط الصورة ${index + 1} من ${files.length}…`;
-        const uploadFile = await compressImage(file);
-        const formData = new FormData();
-        formData.append('images', uploadFile);
-        const res = await adminUpload(
-          `/api/admin/products/${editing.id}/images`,
-          formData,
-          (percent) => {
-            imageProgress.value = percent;
-            imageProgressText.textContent = `جارٍ رفع الصورة ${index + 1} من ${files.length}: ${percent}٪`;
-          },
-        );
+        const compressed = await compressImage(file);
+        const direct = await uploadMediaDirect(compressed, 'image', mediaMime(compressed, 'image'), (percent) => {
+          imageProgress.value = percent;
+          imageProgressText.textContent = `جارٍ رفع الصورة ${index + 1} من ${files.length}: ${percent}٪`;
+        });
+        let res;
+        if (direct.storage === 'rapidfile') {
+          imageProgress.value = 100;
+          imageProgressText.textContent = `جارٍ حفظ الصورة ${index + 1} من ${files.length}…`;
+          res = await adminApi(`/api/admin/products/${editing.id}/images`, {
+            method: 'POST',
+            body: { url: direct.url },
+          });
+        } else {
+          if (compressed.size > (direct.limits?.image || MAX_LOCAL_IMAGE_BYTES)) {
+            throw new Error('حجم الصورة يتجاوز الحد المسموح (5 ميجابايت)');
+          }
+          const formData = new FormData();
+          formData.append('images', compressed);
+          res = await adminUpload(
+            `/api/admin/products/${editing.id}/images`,
+            formData,
+            (percent) => {
+              imageProgress.value = percent;
+              imageProgressText.textContent = `جارٍ رفع الصورة ${index + 1} من ${files.length}: ${percent}٪`;
+            },
+          );
+        }
         editing = res.product;
         pendingFiles = files.slice(index + 1);
       }
@@ -726,20 +803,37 @@ function openProductModal(product) {
     try {
       const file = pendingVideo;
       if (file.size > MAX_VIDEO_BYTES) {
-        throw new Error('حجم الفيديو يتجاوز الحد المسموح (100 ميجابايت)');
+        throw new Error('حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)');
       }
-      const formData = new FormData();
-      formData.append('video', file);
-      formData.append('muted', 'false');
-      videoProgressText.textContent = 'جارٍ رفع الفيديو: 0٪';
-      const res = await adminUpload(
-        `/api/admin/products/${editing.id}/video`,
-        formData,
-        (percent) => {
-          videoProgress.value = percent;
-          videoProgressText.textContent = `جارٍ رفع الفيديو: ${percent}٪`;
-        },
-      );
+      const direct = await uploadMediaDirect(file, 'video', mediaMime(file, 'video'), (percent) => {
+        videoProgress.value = percent;
+        videoProgressText.textContent = `جارٍ رفع الفيديو: ${percent}٪`;
+      });
+      let res;
+      if (direct.storage === 'rapidfile') {
+        videoProgress.value = 100;
+        videoProgressText.textContent = 'جارٍ حفظ الفيديو…';
+        res = await adminApi(`/api/admin/products/${editing.id}/video`, {
+          method: 'POST',
+          body: { url: direct.url, muted: false },
+        });
+      } else {
+        if (file.size > (direct.limits?.video || MAX_LOCAL_VIDEO_BYTES)) {
+          throw new Error('حجم الفيديو يتجاوز الحد المسموح على هذا الخادم (10 ميجابايت)');
+        }
+        const formData = new FormData();
+        formData.append('video', file);
+        formData.append('muted', 'false');
+        videoProgressText.textContent = 'جارٍ رفع الفيديو: 0٪';
+        res = await adminUpload(
+          `/api/admin/products/${editing.id}/video`,
+          formData,
+          (percent) => {
+            videoProgress.value = percent;
+            videoProgressText.textContent = `جارٍ رفع الفيديو: ${percent}٪`;
+          },
+        );
+      }
       editing = res.product;
       pendingVideo = null;
       if (showSuccess) showToast('تم رفع الفيديو بنجاح');
@@ -849,7 +943,7 @@ function openProductModal(product) {
       h(
         'span',
         { class: 'hint' },
-        'JPEG/JPG أو PNG أو WebP أو AVIF أو HEIC/HEIF، حتى 20 ميجابايت للصورة. تُضغط الصور الكبيرة في المتصفح، ويحوّلها السيرفر إلى WebP.',
+        'JPEG/JPG أو PNG أو WebP أو AVIF أو HEIC/HEIF، حتى 20 ميجابايت للصورة. تُضغط الصور الكبيرة في المتصفح ثم تُرفع إلى التخزين.',
       ),
     );
   }
@@ -869,7 +963,7 @@ function openProductModal(product) {
           showToast('الفيديوهات المسموحة: MP4 أو WebM أو MOV فقط', 'error');
         } else if (file.size > MAX_VIDEO_BYTES) {
           pendingVideo = null;
-          showToast('حجم الفيديو يتجاوز الحد المسموح (100 ميجابايت)', 'error');
+          showToast('حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)', 'error');
         } else {
           pendingVideo = file;
         }
@@ -885,7 +979,7 @@ function openProductModal(product) {
           muted: video.muted,
           preload: 'metadata',
         })
-      : h('p', { class: 'hint' }, 'اختياري: أضيفي فيديو للمنتج بصيغة MP4 أو WebM أو MOV.');
+      : h('p', { class: 'hint' }, 'اختياري: أضيفي فيديو للمنتج بصيغة MP4 أو WebM أو MOV، حتى 50 ميجابايت.');
     const removeButton = video
       ? h(
           'button',
@@ -1664,9 +1758,18 @@ function openCollectionModal(collection) {
               setButtonLoading(btn, true, 'جارٍ الرفع…', 'رفع الغلاف');
               try {
                 const compressedFile = await compressImage(files.list[0]);
-                const formData = new FormData();
-                formData.append('cover', compressedFile);
-                const res = await adminApi(`/api/admin/collections/${editing.id}/cover`, { method: 'POST', body: formData });
+                const direct = await uploadMediaDirect(compressedFile, 'image', mediaMime(compressedFile, 'image'), () => {});
+                let res;
+                if (direct.storage === 'rapidfile') {
+                  res = await adminApi(`/api/admin/collections/${editing.id}/cover`, {
+                    method: 'POST',
+                    body: { url: direct.url },
+                  });
+                } else {
+                  const formData = new FormData();
+                  formData.append('cover', compressedFile);
+                  res = await adminApi(`/api/admin/collections/${editing.id}/cover`, { method: 'POST', body: formData });
+                }
                 editing = res.collection;
                 coverInput.value = editing.cover_image || '';
                 showToast('تم رفع صورة الغلاف');
@@ -1681,7 +1784,7 @@ function openCollectionModal(collection) {
           'رفع الغلاف',
         ),
       ),
-      h('span', { class: 'hint' }, 'تُضغط الصور الكبيرة في المتصفح، ويحوّلها السيرفر إلى WebP (حتى 20 ميجابايت).'),
+      h('span', { class: 'hint' }, 'تُضغط الصور الكبيرة في المتصفح ثم تُرفع إلى التخزين (حتى 20 ميجابايت).'),
     );
   }
   renderCoverBlock();

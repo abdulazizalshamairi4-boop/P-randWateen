@@ -110,7 +110,10 @@ TOTP_ENC_KEY=            # مفتاح تشفير سري للـ 2FA
 ADMIN_USERNAME=admin
 ADMIN_EMAIL=admin@wateen.store
 ADMIN_PASSWORD=          # كلمة مرور قوية للمدير
-DB_PATH=./server/db/wateen.db
+DB_PATH=./server/db/wateen.db   # قاعدة محلية للتطوير فقط
+LIBSQL_URL=              # رابط قاعدة Enzonic libSQL (اتركيه فارغاً محلياً)
+LIBSQL_AUTH_TOKEN=       # رمز قاعدة Enzonic libSQL
+RAPIDFILE_SECRET_KEY=    # مفتاح تخزين الصور والفيديو (api.rapidfile.cc)
 UPLOADS_DIR=./uploads
 APP_ORIGIN=http://localhost:3000
 ```
@@ -119,30 +122,29 @@ APP_ORIGIN=http://localhost:3000
 
 ---
 
-## ☁️ النشر على Railway (استضافة مجانية)
-
-المشروع جاهز للنشر على Railway: ملف `railway.toml` يبني الواجهة ويشغّل الخادم تلقائياً.
+## ☁️ النشر على Enzonic (Deploy + Databases + Rapidfile)
 
 1. ارفعي المشروع إلى GitHub (بدون `.env` و`node_modules` و`wateen.db`).
-2. في [railway.app](https://railway.app) اختاري **New Project → Deploy from GitHub repo** ثم المستودع.
-3. أضيفي **Volume** واجعلي مسار التثبيت `/data` (لتُحفظ قاعدة البيانات والصور).
-4. أضيفي متغيرات البيئة (Variables):
+2. في **Enzonic Deploy** اربطي مستودع GitHub. الخادم يحتاج وضع الخادم (Server mode) لأنه يستمع على منفذ.
+3. أنشئي قاعدة **libSQL** في Enzonic Databases، ثم انسخي رابط الاتصال والرمز.
+4. أنشئي مفتاحاً في [api.rapidfile.cc](https://api.rapidfile.cc) لتخزين الصور والفيديو خارج الخادم وقاعدة البيانات.
+5. أضيفي متغيرات البيئة في Enzonic Deploy:
    ```env
    NODE_ENV=production
-   APP_ORIGIN=https://your-domain.up.railway.app
+   APP_ORIGIN=https://your-domain.enzonic.dev
    SESSION_SECRET=سلسلة عشوائية طويلة
    CSRF_SECRET=سلسلة عشوائية طويلة
+   TOTP_ENC_KEY=سلسلة عشوائية طويلة
    ADMIN_USERNAME=admin
    ADMIN_EMAIL=admin@wateen.store
    ADMIN_PASSWORD=كلمة-مرور-قوية
-   DB_PATH=/data/wateen.db
-   UPLOADS_DIR=/data/uploads
+   LIBSQL_URL=libsql://...
+   LIBSQL_AUTH_TOKEN=...
+   RAPIDFILE_SECRET_KEY=rk_live_...
    ```
-   لا تضبطي `PORT` — Railway يضبطه تلقائياً.
-5. من **Settings → Networking** اضغطي **Generate Domain**، ثم ضعي رابط الموقع في `APP_ORIGIN` وأعيدي النشر.
-6. عند أول تشغيل تُنشأ قاعدة البيانات والمنتجات وحساب المدير تلقائياً.
+6. عند أول تشغيل تُنشأ الجداول والبيانات التجريبية وحساب المدير تلقائياً.
 
-الدليل الكامل خطوة بخطوة في [USAGE.md](./USAGE.md#-النشر-على-railway-مجاني).
+> الصور والفيديو تُرفع من المتصفح مباشرة إلى Rapidfile، ولا تُخزَّن داخل قاعدة البيانات. بدون `RAPIDFILE_SECRET_KEY` يعمل الرفع محلياً بحدود صغيرة (صور 5 ميجابايت، فيديو 10 ميجابايت).
 
 ---
 
@@ -166,9 +168,8 @@ wateen/
 │   ├── app.js           # تهيئة تطبيق Express
 │   └── server.js        # نقطة تشغيل الخادم
 ├── tests/               # اختبارات الأمان والـ API
-├── uploads/             # صور المنتجات المرفوعة
+├── uploads/             # الملفات التجريبية القديمة (اختياري)
 ├── vite.config.js       # إعداد بناء الواجهة
-├── railway.toml         # إعداد النشر على Railway
 └── package.json
 ```
 

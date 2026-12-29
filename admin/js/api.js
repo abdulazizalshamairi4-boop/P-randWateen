@@ -123,10 +123,14 @@ export function adminUpload(path, formData, onProgress = () => {}) {
       if (xhr.status < 200 || xhr.status >= 300) {
         const response = { status: xhr.status };
         handleAuthFailure(response, data);
+        let fallback = 'تعذر رفع الملف';
+        if (xhr.status === 413) fallback = 'حجم الملف أكبر من الحد الذي تسمح به الاستضافة.';
+        else if (xhr.status === 524 || xhr.status === 504) fallback = 'انتهت مهلة الرفع. حاولي بملف أصغر أو اتصال أقوى.';
+        else if (xhr.status === 502 || xhr.status === 503) fallback = 'الخادم غير متاح مؤقتاً. حاولي مرة أخرى بعد قليل.';
         reject(new AdminApiError(
           xhr.status,
           data?.error?.code || 'ERROR',
-          data?.error?.message || 'تعذر رفع الملف',
+          data?.error?.message || fallback,
         ));
         return;
       }

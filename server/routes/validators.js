@@ -195,7 +195,10 @@ export const collectionBody = z.strictObject({
       .string()
       .trim()
       .max(300)
-      .regex(/^\/(uploads|assets)\/[A-Za-z0-9._-]+$/, 'مسار صورة الغلاف غير صالح')
+      .regex(
+        /^(\/(uploads|assets)\/[A-Za-z0-9._-]+|https:\/\/cdn\.rapidfile\.cc\/[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+)$/,
+        'مسار صورة الغلاف غير صالح',
+      )
       .nullable(),
   ),
   sort: z.coerce.number().int().min(0).max(9999).optional().default(0),
@@ -205,6 +208,15 @@ export const testimonialBody = z.strictObject({
   customerName: z.string().trim().min(2, 'اسم العميلة قصير جداً').max(80),
   body: z.string().trim().min(5, 'نص الرأي قصير جداً').max(600, 'نص الرأي طويل جداً'),
   isVisible: z.boolean().optional().default(true),
+});
+
+// ---------- Admin uploads ----------
+
+export const uploadSignBody = z.strictObject({
+  kind: z.enum(['image', 'video'], { message: 'نوع الملف غير صالح' }),
+  name: z.string().trim().min(1, 'اسم الملف مطلوب').max(200, 'اسم الملف طويل جداً'),
+  size: z.number().int('حجم الملف غير صالح').positive('حجم الملف غير صالح').max(200 * 1024 * 1024, 'حجم الملف كبير جداً'),
+  type: z.string().trim().max(100, 'نوع الملف غير صالح').optional().default(''),
 });
 
 // ---------- Admin orders & settings ----------

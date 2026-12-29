@@ -1,8 +1,19 @@
 import crypto from 'node:crypto';
 import { AppError, asyncHandler } from '../middleware/errors.js';
 import { intQueryParam } from '../middleware/validate.js';
-import { processAndSaveImage, removeUploadedFile, saveProductVideo } from '../middleware/upload.js';
+import {
+  MAX_IMAGE_BYTES,
+  MAX_VIDEO_BYTES,
+  processAndSaveImage,
+  removeUploadedFile,
+  saveProductVideo,
+} from '../middleware/upload.js';
 import { logger } from '../middleware/logger.js';
+import {
+  createDirectUpload,
+  directUploadsEnabled,
+  verifyRemoteUpload,
+} from '../services/media.service.js';
 import {
   addProductImage,
   createProduct,
@@ -109,10 +120,29 @@ export const deleteProductHandler = asyncHandler(async (req, res) => {
   res.json({ ok: true });
 });
 
+export const signUploadHandler = asyncHandler(async (req, res) => {
+  if (!directUploadsEnabled()) {
+    return res.json({ storage: 'local', limits: { image: MAX_IMAGE_BYTES, video: MAX_VIDEO_BYTES } });
+  }
+  const result = await createDirectUpload(req.validatedBody);
+  return res.json(result);
+});
+
 export const uploadProductImagesHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
   const existing = await findProductAdminById(id);
   if (!existing) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'المنتج غير موجود');
+  const directUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+  if (directUrl) {
+    const imagePath = await verifyRemoteUpload(directUrl, 'image');
+    const current = await countProductImages(id);
+    if (current + 1 > MAX_IMAGES_PER_PRODUCT) {
+      throw new AppError(400, 'TOO_MANY_IMAGES', `الحد الأقصى ${MAX_IMAGES_PER_PRODUCT} صورة للمنتج الواحد`);
+    }
+    await addProductImage(id, imagePath);
+    await logAdmin(req, 'product_images_added', `id=${id} count=1 mode=direct`);
+    return res.status(201).json({ product: await findProductAdminById(id) });
+  }
   const files = req.files || [];
   logger.info({
     productId: id,
@@ -154,6 +184,23 @@ export const uploadProductVideoHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
   const existing = await findProductAdminById(id);
   if (!existing) throw new AppError(404, 'PRODUCT_NOT_FOUND', 'المنتج غير موجود');
+  const directUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+  const rawMuted = req.body?.muted;
+  const muted = !(rawMuted === false || rawMuted === 'false' || rawMuted === 0 || rawMuted === '0');
+  if (directUrl) {
+    const videoPath = await verifyRemoteUpload(directUrl, 'video');
+    try {
+      await updateProductVideo(id, videoPath, muted);
+    } catch (err) {
+      await removeUploadedFile(videoPath);
+      throw err;
+    }
+    if (existing.video?.path && existing.video.path !== videoPath) {
+      await removeUploadedFile(existing.video.path);
+    }
+    await logAdmin(req, 'product_video_updated', `id=${id} mode=direct`);
+    return res.json({ product: await findProductAdminById(id) });
+  }
   if (!req.file) throw new AppError(400, 'NO_FILES', 'لم يتم اختيار فيديو');
   logger.info({
     productId: id,
@@ -164,7 +211,7 @@ export const uploadProductVideoHandler = asyncHandler(async (req, res) => {
 
   const saved = await saveProductVideo(req.file.buffer);
   try {
-    await updateProductVideo(id, saved.path, req.body?.muted !== 'false');
+    await updateProductVideo(id, saved.path, muted);
   } catch (err) {
     await removeUploadedFile(saved.path);
     throw err;
@@ -260,9 +307,15 @@ export const uploadCollectionCoverHandler = asyncHandler(async (req, res) => {
   const id = intQueryParam(req.params.id);
   const existing = await findCollectionById(id);
   if (!existing) throw new AppError(404, 'COLLECTION_NOT_FOUND', 'المجموعة غير موجودة');
-  const file = req.file;
-  if (!file) throw new AppError(400, 'NO_FILES', 'لم يتم اختيار صورة');
-  const coverImage = await processAndSaveImage(file.buffer);
+  const directUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+  let coverImage;
+  if (directUrl) {
+    coverImage = await verifyRemoteUpload(directUrl, 'image');
+  } else {
+    const file = req.file;
+    if (!file) throw new AppError(400, 'NO_FILES', 'لم يتم اختيار صورة');
+    coverImage = await processAndSaveImage(file.buffer);
+  }
   const collection = await updateCollection(id, {
     title: existing.title,
     story: existing.story,
