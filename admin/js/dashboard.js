@@ -581,32 +581,33 @@ async function compressImage(file) {
     });
 
     let smallestBlob = null;
-    for (const maxDimension of [1800, 1600, 1400]) {
+    for (const maxDimension of [1800, 1600, 1400, 1200]) {
       const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
       canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
       const context = canvas.getContext('2d');
       if (!context) throw new Error('تعذر تجهيز الصورة للضغط في هذا المتصفح.');
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
-      for (const quality of [0.82, 0.74, 0.66, 0.58]) {
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+      for (const quality of [0.84, 0.76, 0.68, 0.6, 0.52]) {
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
         if (!blob) throw new Error('تعذر ضغط الصورة. حاولي اختيارها بصيغة JPEG أو PNG.');
         smallestBlob = blob;
-        if (blob.type !== 'image/webp' || blob.size <= MAX_COMPRESSED_IMAGE_BYTES) break;
+        if (blob.size <= MAX_COMPRESSED_IMAGE_BYTES) break;
       }
-      if (['image/webp', 'image/png'].includes(smallestBlob?.type) && smallestBlob.size <= MAX_COMPRESSED_IMAGE_BYTES) break;
+      if (smallestBlob?.size <= MAX_COMPRESSED_IMAGE_BYTES) break;
     }
 
-    if (!smallestBlob || !['image/webp', 'image/png'].includes(smallestBlob.type)) {
+    if (!smallestBlob || smallestBlob.type !== 'image/jpeg') {
       throw new Error('متصفحك لا يدعم ضغط الصورة. حدّثي المتصفح أو اختاري صورة JPEG أو PNG.');
     }
     if (smallestBlob.size >= file.size) return file;
 
     const baseName = file.name.replace(/\.[^.]+$/, '');
-    const extension = smallestBlob.type === 'image/webp' ? 'webp' : 'png';
-    return new File([smallestBlob], `${baseName}.${extension}`, { type: smallestBlob.type, lastModified: file.lastModified });
+    return new File([smallestBlob], `${baseName}.jpg`, { type: 'image/jpeg', lastModified: file.lastModified });
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
