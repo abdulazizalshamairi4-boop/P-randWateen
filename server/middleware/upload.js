@@ -62,6 +62,12 @@ export const uploadCover = multer({
   },
 }).single('cover');
 
+// Server-side fallback: accepts one image or video and forwards it to Rapidfile.
+export const uploadForwardFile = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024, files: 1, fields: 5 },
+}).single('file');
+
 export const uploadProductVideo = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_VIDEO_BYTES, files: 1, fields: 1 },

@@ -16,6 +16,7 @@ import publicRoutes from './routes/public.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import accountRoutes from './routes/account.routes.js';
 import adminRoutes from './routes/admin.routes.js';
+import { clearPublicCache, getCached, setCached } from './services/public-cache.js';
 
 export async function createApp() {
   await initSchema();
@@ -135,6 +136,40 @@ export async function createApp() {
 
   app.use('/api', checkOrigin);
   app.use('/api', publicReadLimiter);
+
+  // Fast public reads from memory (remote DB is slow). Any successful write clears it.
+  const PUBLIC_CACHE_PATHS = new Set([
+    '/products',
+    '/meta/facets',
+    '/categories',
+    '/collections',
+    '/testimonials',
+    '/settings/public',
+  ]);
+  app.use('/api', (req, res, next) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      res.on('finish', () => {
+        if (res.statusCode < 400) clearPublicCache();
+      });
+      return next();
+    }
+    if (req.headers.authorization) return next();
+    const isProductDetail = /^\/products\/[^/]+\/?$/.test(req.path);
+    if (!PUBLIC_CACHE_PATHS.has(req.path) && !isProductDetail) return next();
+    const key = req.originalUrl;
+    const cached = getCached(key);
+    if (cached !== undefined) {
+      res.set('X-Wateen-Cache', 'hit');
+      return res.json(cached);
+    }
+    const sendJson = res.json.bind(res);
+    res.json = (body) => {
+      if (res.statusCode === 200 && body !== undefined) setCached(key, body);
+      return sendJson(body);
+    };
+    return next();
+  });
+
   app.use('/api', publicRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/account', accountRoutes);

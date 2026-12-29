@@ -236,6 +236,9 @@ async function initMotion() {
 
 function initThree() {
   if (prefersReducedMotion()) return;
+  // Save data on weak mobile connections: keep the light static hero image instead of the 3D scene.
+  const conn = navigator.connection;
+  if (conn && (conn.saveData || /^(slow-2g|2g|3g)$/.test(conn.effectiveType || ''))) return;
   const canvas = document.getElementById('hero-canvas');
   if (!canvas) return;
   try {

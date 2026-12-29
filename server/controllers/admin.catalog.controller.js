@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { fileTypeFromBuffer } from 'file-type';
 import { AppError, asyncHandler } from '../middleware/errors.js';
 import { intQueryParam } from '../middleware/validate.js';
 import {
@@ -12,6 +13,8 @@ import { logger } from '../middleware/logger.js';
 import {
   createDirectUpload,
   directUploadsEnabled,
+  resolveMediaType,
+  uploadBufferDirect,
   verifyRemoteUpload,
 } from '../services/media.service.js';
 import {
@@ -126,6 +129,51 @@ export const signUploadHandler = asyncHandler(async (req, res) => {
   }
   const result = await createDirectUpload(req.validatedBody);
   return res.json(result);
+});
+
+export const forwardUploadHandler = asyncHandler(async (req, res) => {
+  if (!directUploadsEnabled()) {
+    throw new AppError(503, 'UPLOAD_STORAGE_NOT_CONFIGURED', 'تخزين الملفات غير مُفعّل.');
+  }
+  const file = req.file;
+  if (!file) throw new AppError(400, 'NO_FILES', 'لم يتم اختيار ملف');
+  const kind = req.body?.kind === 'video' ? 'video' : 'image';
+  const resolved = resolveMediaType(kind, file.mimetype, file.originalname);
+  if (!resolved) {
+    throw new AppError(
+      400,
+      'INVALID_FILE_TYPE',
+      kind === 'image'
+        ? 'الصور المسموحة: JPEG/JPG أو PNG أو WebP أو AVIF أو HEIC/HEIF'
+        : 'الفيديوهات المسموحة: MP4 أو WebM أو MOV',
+    );
+  }
+  if (file.size > resolved.maxBytes) {
+    throw new AppError(
+      400,
+      'FILE_TOO_LARGE',
+      kind === 'image'
+        ? 'حجم الصورة يتجاوز الحد المسموح (10 ميجابايت)'
+        : 'حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)',
+    );
+  }
+  const detected = await fileTypeFromBuffer(file.buffer);
+  const realType = String(detected?.mime || resolved.type).toLowerCase();
+  const typeOk = kind === 'image' ? realType.startsWith('image/') : realType.startsWith('video/');
+  if (!typeOk) {
+    throw new AppError(
+      400,
+      'INVALID_FILE_TYPE',
+      kind === 'image' ? 'الملف المرفوع ليس صورة صالحة' : 'الملف المرفوع ليس فيديو صالحاً',
+    );
+  }
+  const result = await uploadBufferDirect(file.buffer, {
+    kind,
+    name: file.originalname || undefined,
+    type: resolved.type,
+  });
+  await logAdmin(req, 'media_forwarded', `kind=${kind} size=${file.size}`);
+  res.status(201).json(result);
 });
 
 export const uploadProductImagesHandler = asyncHandler(async (req, res) => {

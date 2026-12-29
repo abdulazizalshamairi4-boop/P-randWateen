@@ -107,7 +107,7 @@ npm start
 - [ ] غيّرتِ كلمة مرور المدير والقيم السرية في `.env`.
 - [ ] `NODE_ENV=production` و`APP_ORIGIN` يطابق عنوان الموقع الفعلي.
 - [ ] الموقع يعمل عبر HTTPS.
-- [ ] أضفتِ الشعارين `client/public/logo-light.png` و`logo-dark.png` ثم أعدتِ البناء (اختياري).
+- [ ] أضفتِ الشعارين `client/public/logo-light.webp` و`logo-dark.webp` ثم أعدتِ البناء (اختياري).
 - [ ] ضبطتِ رقم واتساب من لوحة الإدارة ← الإعدادات.
 - [ ] تعرفين كيف تنسخين نسخة احتياطية.
 
@@ -128,7 +128,7 @@ npm start
 
 | ما تريدين تغييره | المكان |
 |---|---|
-| الشعار | `client/public/logo-light.png` و`logo-dark.png` |
+| الشعار | `client/public/logo-light.webp` و`logo-dark.webp` |
 | الألوان والخطوط والهوية | `client/css/tokens.css` |
 | نصوص الصفحة الرئيسية | `client/index.html` و`client/js/pages/home.js` |
 | المنتجات والأصناف والمجموعات | لوحة الإدارة ← المنتجات |

@@ -153,6 +153,59 @@ export async function createDirectUpload({ kind, name, size, type }) {
   };
 }
 
+async function sendBufferToUpload(upload, buffer) {
+  if (upload.method === 'PUT') {
+    const res = await fetch(upload.url, {
+      method: 'PUT',
+      body: buffer,
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (!res.ok) throw new Error(`Rapidfile PUT failed (${res.status})`);
+    return;
+  }
+  if (upload.method === 'MULTIPART') {
+    const { partSize, partCount, partUrl, completeUrl } = upload;
+    const parts = [];
+    for (let i = 0; i < partCount; i += 1) {
+      const part = buffer.subarray(i * partSize, Math.min(buffer.length, (i + 1) * partSize));
+      // eslint-disable-next-line no-await-in-loop
+      const res = await fetch(partUrl.replace('{n}', String(i + 1)), {
+        method: 'PUT',
+        body: part,
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!res.ok) throw new Error(`Rapidfile part ${i + 1} failed (${res.status})`);
+      parts.push({ partNumber: i + 1, etag: res.headers.get('etag') || '' });
+    }
+    const res = await fetch(completeUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parts }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`Rapidfile complete failed (${res.status})`);
+    return;
+  }
+  throw new Error(`Unknown upload method ${upload.method}`);
+}
+
+/**
+ * Uploads a file buffer from this server to Rapidfile. Used as a fallback when
+ * the phone/browser cannot reach the storage host directly.
+ */
+export async function uploadBufferDirect(buffer, { kind, name, type }) {
+  const created = await createDirectUpload({ kind, name, size: buffer.length, type });
+  try {
+    await sendBufferToUpload(created.upload, buffer);
+  } catch (err) {
+    logger.warn({ err, kind }, 'rapidfile server upload failed');
+    throw new AppError(502, 'UPLOAD_STORAGE_ERROR', 'تعذر رفع الملف. حاولي مرة أخرى.');
+  }
+  const rawUrl = created.file?.url || `https://cdn.rapidfile.cc/${created.file.id}/${created.file.name}`;
+  const url = await verifyRemoteUpload(rawUrl, kind);
+  return { storage: 'rapidfile', url };
+}
+
 /**
  * Verifies that a CDN link belongs to this app and matches the expected media kind.
  * Returns the canonical link to store in the database.

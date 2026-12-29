@@ -1,6 +1,6 @@
-import { adminApi } from './api.js';
-import { initAdminTheme } from './theme.js';
-import { showToast, setButtonLoading } from './utils.js';
+import { adminApi } from './api.js?v=3';
+import { initAdminTheme } from './theme.js?v=3';
+import { showToast, setButtonLoading } from './utils.js?v=3';
 
 initAdminTheme();
 

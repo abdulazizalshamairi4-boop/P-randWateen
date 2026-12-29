@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAdmin } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { loginLimiter } from '../middleware/security.js';
-import { uploadCover, uploadImages, uploadProductVideo } from '../middleware/upload.js';
+import { uploadCover, uploadForwardFile, uploadImages, uploadProductVideo } from '../middleware/upload.js';
 import { changePasswordHandler, meHandler } from '../controllers/admin.auth.controller.js';
 import {
   loginHandler,
@@ -19,6 +19,7 @@ import {
   deleteProductImageHandler,
   deleteProductVideoHandler,
   deleteTestimonialHandler,
+  forwardUploadHandler,
   listCategoriesAdminHandler,
   signUploadHandler,
   listCollectionsAdminHandler,
@@ -73,6 +74,8 @@ router.get('/stats', statsHandler);
 
 // Uploads (signed direct uploads to Rapidfile; falls back to local upload when not configured)
 router.post('/uploads/sign', validate(uploadSignBody), signUploadHandler);
+// Fallback when the browser cannot reach the storage host: the server forwards the file.
+router.post('/uploads/forward', uploadForwardFile, forwardUploadHandler);
 
 // Products
 router.get('/products', listProductsAdminHandler);

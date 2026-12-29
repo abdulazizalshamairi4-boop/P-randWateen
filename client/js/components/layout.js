@@ -27,7 +27,7 @@ function logoImages() {
   const mark = h('span', { class: 'brand-mark brand-fallback', hidden: true }, 'وتين');
   const light = h('img', {
     class: 'brand-logo brand-logo--light',
-    src: '/logo-light.png',
+    src: '/logo-light.webp',
     alt: 'وتين',
     width: '190',
     height: '52',
@@ -35,7 +35,7 @@ function logoImages() {
   });
   const dark = h('img', {
     class: 'brand-logo brand-logo--dark',
-    src: '/logo-dark.png',
+    src: '/logo-dark.webp',
     alt: '',
     'aria-hidden': 'true',
     width: '190',

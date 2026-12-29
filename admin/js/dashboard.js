@@ -1,6 +1,6 @@
-import { adminApi, adminUpload } from './api.js';
-import { uploadFile, UploadError } from './rapidfile-sdk.js';
-import { initAdminTheme } from './theme.js';
+import { adminApi, adminUpload } from './api.js?v=3';
+import { uploadFile, UploadError } from './rapidfile-sdk.js?v=3';
+import { initAdminTheme } from './theme.js?v=3';
 import {
   h,
   formatPrice,
@@ -16,7 +16,7 @@ import {
   textarea,
   select,
   setButtonLoading,
-} from './utils.js';
+} from './utils.js?v=3';
 
 initAdminTheme();
 
@@ -536,11 +536,27 @@ async function uploadMediaDirect(file, kind, mime, onProgress) {
     const uploaded = await uploadFile(file, {
       getUpload: async () => sign,
       onProgress: ({ percent }) => onProgress(Math.min(100, Math.round(percent))),
+      retries: 1,
     });
     if (!uploaded?.url) throw new Error('تعذر تجهيز رابط الملف بعد الرفع');
     return { storage: 'rapidfile', url: uploaded.url };
   } catch (err) {
     if (err?.name === 'AbortError') throw new Error('تم إلغاء الرفع');
+    if (err instanceof UploadError && err.status !== 413) {
+      // Some mobile networks block the storage host. Send the file through our server instead.
+      try {
+        const form = new FormData();
+        form.append('kind', kind);
+        form.append('file', file, file.name || (kind === 'image' ? 'image' : 'video'));
+        const proxied = await adminUpload('/api/admin/uploads/forward', form, (percent) =>
+          onProgress(Math.min(100, Math.round(percent))),
+        );
+        if (proxied?.url) return { storage: 'rapidfile', url: proxied.url };
+      } catch (proxyErr) {
+        if (proxyErr?.status === 413) throw new Error('حجم الملف أكبر من الحد المسموح.');
+        if (proxyErr?.message) throw proxyErr;
+      }
+    }
     if (err instanceof UploadError) {
       if (err.status === 0) throw new Error('انقطع الاتصال أثناء رفع الملف. تحققي من الشبكة ثم حاولي مرة أخرى.');
       if (err.status === 413) throw new Error('حجم الملف أكبر من الحد المسموح.');
