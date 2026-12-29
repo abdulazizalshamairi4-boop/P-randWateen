@@ -14,6 +14,21 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 export const MAX_IMAGES_PER_UPLOAD = 8;
 
+function hasAllowedExtension(filename, extensions) {
+  const lowerName = String(filename || '').toLowerCase();
+  return extensions.some((extension) => lowerName.endsWith(extension));
+}
+
+function imageUploadAllowed(file) {
+  return ALLOWED_MIME.has(file.mimetype)
+    || hasAllowedExtension(file.originalname, ['.jpg', '.jpeg', '.png', '.webp']);
+}
+
+function videoUploadAllowed(file) {
+  return ALLOWED_VIDEO_MIME.has(file.mimetype)
+    || hasAllowedExtension(file.originalname, ['.mp4', '.webm']);
+}
+
 export const uploadImages = multer({
   storage: multer.memoryStorage(),
   limits: {
@@ -22,7 +37,7 @@ export const uploadImages = multer({
     fields: 5,
   },
   fileFilter(req, file, cb) {
-    if (!ALLOWED_MIME.has(file.mimetype)) {
+    if (!imageUploadAllowed(file)) {
       return cb(new AppError(400, 'INVALID_FILE_TYPE', 'الصور المسموحة: JPEG أو PNG أو WebP فقط'));
     }
     return cb(null, true);
@@ -33,7 +48,7 @@ export const uploadCover = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_IMAGE_BYTES, files: 1, fields: 2 },
   fileFilter(req, file, cb) {
-    if (!ALLOWED_MIME.has(file.mimetype)) {
+    if (!imageUploadAllowed(file)) {
       return cb(new AppError(400, 'INVALID_FILE_TYPE', 'الصور المسموحة: JPEG أو PNG أو WebP فقط'));
     }
     return cb(null, true);
@@ -44,7 +59,7 @@ export const uploadProductVideo = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_VIDEO_BYTES, files: 1, fields: 1 },
   fileFilter(req, file, cb) {
-    if (!ALLOWED_VIDEO_MIME.has(file.mimetype)) {
+    if (!videoUploadAllowed(file)) {
       return cb(new AppError(400, 'INVALID_FILE_TYPE', 'الفيديوهات المسموحة: MP4 أو WebM فقط'));
     }
     return cb(null, true);

@@ -71,6 +71,41 @@ export async function createApp() {
       if (file) {
         res.set('Content-Type', file.mime || 'image/webp');
         res.set('Cache-Control', 'public, max-age=31536000, immutable');
+        res.set('Accept-Ranges', 'bytes');
+
+        const range = req.headers.range;
+        if (range) {
+          const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+          const length = file.data.length;
+          if (!match) {
+            res.set('Content-Range', `bytes */${length}`);
+            return res.status(416).send();
+          }
+
+          let start;
+          let end;
+          if (match[1] === '') {
+            const suffixLength = Number(match[2]);
+            if (!Number.isFinite(suffixLength) || suffixLength <= 0) {
+              res.set('Content-Range', `bytes */${length}`);
+              return res.status(416).send();
+            }
+            start = Math.max(length - suffixLength, 0);
+            end = length - 1;
+          } else {
+            start = Number(match[1]);
+            end = match[2] === '' ? length - 1 : Number(match[2]);
+          }
+
+          if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start || start >= length) {
+            res.set('Content-Range', `bytes */${length}`);
+            return res.status(416).send();
+          }
+          end = Math.min(end, length - 1);
+          res.set('Content-Range', `bytes ${start}-${end}/${length}`);
+          res.set('Content-Length', String(end - start + 1));
+          return res.status(206).send(file.data.subarray(start, end + 1));
+        }
         return res.send(file.data);
       }
       return next();

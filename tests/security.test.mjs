@@ -369,7 +369,7 @@ test('image upload accepts real images, rejects fake files, and deletes images',
   const png = fs.readFileSync(path.join(rootDir, 'seed-assets', 'p1.jpg')); // PNG content
   const form = new FormData();
   form.append('images', new Blob([png], { type: 'image/png' }), 'sample.png');
-  form.append('images', new Blob([png], { type: 'image/png' }), 'sample-second.png');
+  form.append('images', new Blob([png], { type: '' }), 'sample-second.png');
   const upload = await admin.request('POST', `/api/admin/products/${testProduct.id}/images`, { body: form });
   assert.equal(upload.status, 201, JSON.stringify(upload.data));
   assert.equal(upload.data.product.images.length, 2);
@@ -393,6 +393,37 @@ test('image upload accepts real images, rejects fake files, and deletes images',
   const fakeVideo = await admin.request('POST', `/api/admin/products/${testProduct.id}/video`, { body: fakeVideoForm });
   assert.equal(fakeVideo.status, 400);
   assert.equal(fakeVideo.data.error.code, 'INVALID_FILE_TYPE');
+
+  const mp4 = fs.readFileSync(path.join(rootDir, 'seed-assets', 'test-video.mp4'));
+  const mp4Form = new FormData();
+  mp4Form.append('video', new Blob([mp4], { type: '' }), 'test-video.mp4');
+  mp4Form.append('muted', 'true');
+  const mp4Upload = await admin.request('POST', `/api/admin/products/${testProduct.id}/video`, { body: mp4Form });
+  assert.equal(mp4Upload.status, 200, JSON.stringify(mp4Upload.data));
+  assert.match(mp4Upload.data.product.video.path, /^\/uploads\/[a-f0-9]{32}\.mp4$/);
+
+  const mp4Path = mp4Upload.data.product.video.path;
+  const publicMp4 = await new Client().request('GET', mp4Path, {
+    raw: true,
+    headers: { Range: 'bytes=0-99' },
+  });
+  assert.equal(publicMp4.status, 206);
+  assert.equal(publicMp4.headers.get('accept-ranges'), 'bytes');
+  assert.match(publicMp4.headers.get('content-range') || '', /^bytes 0-99\/1128375$/);
+  assert.equal((await publicMp4.arrayBuffer()).byteLength, 100);
+
+  const webm = fs.readFileSync(path.join(rootDir, 'seed-assets', 'test-video.webm'));
+  const webmForm = new FormData();
+  webmForm.append('video', new Blob([webm], { type: '' }), 'test-video.webm');
+  webmForm.append('muted', 'false');
+  const webmUpload = await admin.request('POST', `/api/admin/products/${testProduct.id}/video`, { body: webmForm });
+  assert.equal(webmUpload.status, 200, JSON.stringify(webmUpload.data));
+  assert.match(webmUpload.data.product.video.path, /^\/uploads\/[a-f0-9]{32}\.webm$/);
+  assert.equal(webmUpload.data.product.video.muted, false);
+
+  const deleteVideo = await admin.request('DELETE', `/api/admin/products/${testProduct.id}/video`);
+  assert.equal(deleteVideo.status, 200);
+  assert.equal(deleteVideo.data.product.video, null);
 
   const del = await admin.request('DELETE', `/api/admin/products/${testProduct.id}/images/${imageId}`);
   assert.equal(del.status, 200);

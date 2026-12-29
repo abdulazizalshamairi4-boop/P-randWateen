@@ -305,13 +305,20 @@ async function encodeMutedVideo(file) {
   video.playsInline = true;
   video.preload = 'auto';
   video.src = objectUrl;
+  const timeoutMs = 5 * 60 * 1000;
   let captured;
   let videoOnly;
   let recorder;
   try {
     await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('استغرق تجهيز الفيديو وقتاً طويلاً. استخدمي فيديو أقصر أو ارفعيه مع الصوت.')), timeoutMs);
+      const cleanup = () => clearTimeout(timeout);
       video.addEventListener('loadedmetadata', resolve, { once: true });
-      video.addEventListener('error', () => reject(new Error('تعذر قراءة الفيديو المحدد')), { once: true });
+      video.addEventListener('loadedmetadata', cleanup, { once: true });
+      video.addEventListener('error', () => {
+        cleanup();
+        reject(new Error('تعذر قراءة الفيديو المحدد'));
+      }, { once: true });
       video.load();
     });
     const capture = video.captureStream || video.mozCaptureStream;
@@ -338,8 +345,16 @@ async function encodeMutedVideo(file) {
     recorder.start(500);
     await video.play();
     await new Promise((resolve, reject) => {
-      video.addEventListener('ended', resolve, { once: true });
-      video.addEventListener('error', () => reject(new Error('تعذر تحويل الفيديو')), { once: true });
+      const timeout = setTimeout(() => reject(new Error('استغرق تحويل الفيديو وقتاً طويلاً. استخدمي فيديو أقصر أو ارفعيه مع الصوت.')), timeoutMs);
+      const cleanup = () => clearTimeout(timeout);
+      video.addEventListener('ended', () => {
+        cleanup();
+        resolve();
+      }, { once: true });
+      video.addEventListener('error', () => {
+        cleanup();
+        reject(new Error('تعذر تحويل الفيديو'));
+      }, { once: true });
     });
     if (recorder.state === 'recording') recorder.stop();
     const output = await recorded;
@@ -641,6 +656,21 @@ function openProductModal(product) {
   const MAX_IMAGES_PER_PRODUCT = 12;
   const VIDEO_TYPES = ['video/mp4', 'video/webm'];
   const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+
+  function detectedFileType(file, imageUpload) {
+    if (file.type) return file.type;
+    const extension = file.name?.toLowerCase().split('.').pop();
+    if (imageUpload) {
+      if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg';
+      if (extension === 'png') return 'image/png';
+      if (extension === 'webp') return 'image/webp';
+      return '';
+    }
+    if (extension === 'mp4') return 'video/mp4';
+    if (extension === 'webm') return 'video/webm';
+    return '';
+  }
+
   const imageProgress = h('progress', { class: 'upload-progress', max: '100', value: '0', hidden: true, 'aria-label': 'تقدم رفع الصور' });
   const imageProgressText = h('span', { class: 'hint', hidden: true });
   const videoProgress = h('progress', { class: 'upload-progress', max: '100', value: '0', hidden: true, 'aria-label': 'تقدم رفع الفيديو' });
@@ -797,7 +827,7 @@ function openProductModal(product) {
       onchange: (event) => {
         const picked = [...event.target.files];
         if (!picked.length) return;
-        if (picked.some((f) => !IMAGE_TYPES.includes(f.type))) {
+        if (picked.some((f) => !IMAGE_TYPES.includes(detectedFileType(f, true)))) {
           showToast('الصور المسموحة: JPEG أو PNG أو WebP فقط', 'error');
           pendingFiles = [];
         } else if (picked.some((f) => f.size > MAX_IMAGE_BYTES)) {
@@ -857,7 +887,7 @@ function openProductModal(product) {
       onchange: (event) => {
         const file = event.target.files?.[0];
         if (!file) return;
-        if (!VIDEO_TYPES.includes(file.type)) {
+        if (!VIDEO_TYPES.includes(detectedFileType(file, false))) {
           pendingVideo = null;
           showToast('الفيديوهات المسموحة: MP4 أو WebM فقط', 'error');
         } else if (file.size > MAX_VIDEO_BYTES) {
