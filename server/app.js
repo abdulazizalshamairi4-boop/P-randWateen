@@ -165,7 +165,10 @@ export async function createApp() {
       index: false,
       redirect: false,
       setHeaders(res, filePath) {
+        // Admin files change often: keep HTML fresh and make scripts/styles
+        // revalidate on every load so phones never run an old dashboard.
         if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-store');
+        else res.setHeader('Cache-Control', 'no-cache');
       },
     }),
   );
