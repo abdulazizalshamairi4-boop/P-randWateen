@@ -154,8 +154,8 @@ export const forwardUploadHandler = asyncHandler(async (req, res) => {
       400,
       'FILE_TOO_LARGE',
       kind === 'image'
-        ? 'حجم الصورة يتجاوز الحد المسموح (10 ميجابايت)'
-        : 'حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)',
+        ? `حجم الصورة يتجاوز الحد المسموح (${Math.round(resolved.maxBytes / (1024 * 1024))} ميجابايت)`
+        : `حجم الفيديو يتجاوز الحد المسموح (${Math.round(resolved.maxBytes / (1024 * 1024))} ميجابايت)`,
     );
   }
   const detected = await fileTypeFromBuffer(file.buffer);
@@ -168,11 +168,18 @@ export const forwardUploadHandler = asyncHandler(async (req, res) => {
       kind === 'image' ? 'الملف المرفوع ليس صورة صالحة' : 'الملف المرفوع ليس فيديو صالحاً',
     );
   }
-  const result = await uploadBufferDirect(file.buffer, {
-    kind,
-    name: file.originalname || undefined,
-    type: resolved.type,
-  });
+  let result;
+  try {
+    result = await uploadBufferDirect(file.buffer, {
+      kind,
+      name: file.originalname || undefined,
+      type: resolved.type,
+    });
+  } catch (err) {
+    logger.warn({ err, kind, size: file.size, mime: file.mimetype }, 'media forward failed');
+    await logAdmin(req, 'media_forward_failed', `kind=${kind} size=${file.size} code=${err?.code || 'ERROR'}`);
+    throw err;
+  }
   await logAdmin(req, 'media_forwarded', `kind=${kind} size=${file.size}`);
   res.status(201).json(result);
 });

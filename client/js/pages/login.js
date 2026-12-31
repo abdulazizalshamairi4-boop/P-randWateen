@@ -53,7 +53,7 @@ function hideNotice(box) {
   box.hidden = true;
 }
 
-function makeField({ id, label, type = 'text', placeholder = '', autocomplete = 'off', inputmode, maxlength, hint = '', dir = '' }) {
+function makeField({ id, label, type = 'text', placeholder = '', autocomplete = 'off', inputmode, maxlength, hint = '', dir = '', toggle = false }) {
   const input = h('input', {
     class: 'input',
     id,
@@ -67,11 +67,34 @@ function makeField({ id, label, type = 'text', placeholder = '', autocomplete = 
     'aria-describedby': `${id}-error`,
   });
   const error = h('span', { class: 'field-error', id: `${id}-error`, 'aria-live': 'polite' });
+  let control = input;
+  if (toggle) {
+    const btn = h('button', {
+      type: 'button',
+      class: 'password-toggle',
+      'aria-label': 'إظهار كلمة المرور',
+      'aria-pressed': 'false',
+      title: 'إظهار كلمة المرور',
+      html: ICONS.eye,
+      tabindex: '-1',
+    });
+    btn.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.innerHTML = show ? ICONS.eyeOff : ICONS.eye;
+      btn.setAttribute('aria-pressed', String(show));
+      const label = show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور';
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+      input.focus();
+    });
+    control = h('div', { class: 'password-field' }, input, btn);
+  }
   const wrapper = h(
     'div',
     { class: 'field' },
     h('label', { for: id }, label),
-    input,
+    control,
     hint ? h('span', { class: 'field-hint' }, hint) : null,
     error,
   );
@@ -141,9 +164,9 @@ function switchMode(nextMode) {
 function renderLogin(initialError = '') {
   const identifier = makeField({
     id: 'login-identifier',
-    label: 'اسم المستخدم أو البريد الإلكتروني',
+    label: 'البريد الإلكتروني',
     type: 'text',
-    placeholder: 'admin أو name@example.com',
+    placeholder: 'أدخل بريدك الإلكتروني هنا',
     autocomplete: 'username',
     maxlength: 120,
   });
@@ -154,6 +177,7 @@ function renderLogin(initialError = '') {
     placeholder: '••••••••',
     autocomplete: 'current-password',
     maxlength: 200,
+    toggle: true,
   });
   const notice = noticeBox();
   if (initialError) showNotice(notice, initialError);
@@ -174,7 +198,7 @@ function renderLogin(initialError = '') {
     const idValue = identifier.input.value.trim();
     const passValue = password.input.value;
     if (!idValue) {
-      setError(identifier, 'أدخل اسم المستخدم أو البريد الإلكتروني');
+      setError(identifier, 'أدخل بريدك الإلكتروني');
       identifier.input.focus();
       return;
     }
@@ -211,6 +235,11 @@ function renderLogin(initialError = '') {
     form,
     h(
       'p',
+      { class: 'auth-forgot-row' },
+      h('a', { class: 'auth-forgot', href: '/admin/reset-password.html' }, 'نسيت كلمة المرور؟'),
+    ),
+    h(
+      'p',
       { class: 'auth-alt' },
       'ليس لديك حساب؟ ',
       h('button', { type: 'button', onclick: () => switchMode('register') }, 'أنشئ حساباً جديداً'),
@@ -235,7 +264,7 @@ function renderRegister() {
     id: 'reg-email',
     label: 'البريد الإلكتروني',
     type: 'email',
-    placeholder: 'name@example.com',
+    placeholder: 'أدخل بريدك الإلكتروني هنا',
     autocomplete: 'email',
     inputmode: 'email',
     maxlength: 120,
@@ -259,6 +288,7 @@ function renderRegister() {
     autocomplete: 'new-password',
     maxlength: 200,
     hint: '8 أحرف على الأقل.',
+    toggle: true,
   });
   const confirm = makeField({
     id: 'reg-confirm',
@@ -267,6 +297,7 @@ function renderRegister() {
     placeholder: 'أعد كتابة كلمة المرور',
     autocomplete: 'new-password',
     maxlength: 200,
+    toggle: true,
   });
   const notice = noticeBox();
   const submit = h('button', { type: 'submit', class: 'btn btn-primary btn-lg btn-block auth-submit' }, 'إنشاء الحساب');
@@ -375,7 +406,7 @@ function renderAlready(user) {
       h('h2', { class: 'auth-card__title' }, 'أنت مسجّل الدخول بالفعل'),
       h('span', { class: 'auth-already__name' }, isAdmin ? user.username : user.name),
       h('span', { class: 'auth-already__email', dir: 'ltr' }, user.email || user.username),
-      h('a', { class: 'btn btn-primary btn-lg', href: target }, isAdmin ? 'متابعة إلى لوحة الإدارة' : 'متابعة إلى حسابي'),
+      h('a', { class: 'btn btn-primary btn-lg', href: target }, 'متابعة إلى حسابي'),
       h('a', { class: 'btn btn-outline', href: isAdmin ? '/index.html' : '/products.html' }, isAdmin ? 'زيارة المتجر' : 'متابعة التسوق'),
       logoutBtn,
     ),
@@ -412,10 +443,10 @@ async function boot() {
         }
         // The stored admin session is no longer valid: clear it and show the form.
         setAuthUser(null);
-        renderLogin('انتهت جلسة الإدارة. سجّلي الدخول من جديد.');
+        renderLogin('انتهت الجلسة. سجّل الدخول من جديد.');
         return;
       } catch {
-        renderLogin('تعذر الاتصال بالخادم. تحققي من اتصالك ثم حاولي مرة أخرى.');
+        renderLogin('تعذر الاتصال بالخادم. تحقق من اتصالك ثم حاول مرة أخرى.');
         return;
       }
     }

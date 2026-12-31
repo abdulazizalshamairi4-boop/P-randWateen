@@ -1,4 +1,4 @@
-import { adminApi, adminUpload } from './api.js?v=3';
+import { adminApi, adminUpload } from './api.js?v=4';
 import { uploadFile, UploadError } from './rapidfile-sdk.js?v=4';
 import { initAdminTheme } from './theme.js?v=3';
 import {
@@ -16,7 +16,7 @@ import {
   textarea,
   select,
   setButtonLoading,
-} from './utils.js?v=3';
+} from './utils.js?v=4';
 
 initAdminTheme();
 
@@ -534,10 +534,40 @@ function isTemporaryError(err) {
 }
 
 /**
+ * Copies a file the user just picked into memory. On Android the browser can lose
+ * read access to a gallery file after some time, so the bytes are kept right away.
+ */
+async function rememberPickedFile(file) {
+  try {
+    const buffer = await file.arrayBuffer();
+    const name = file.name || (String(file.type || '').startsWith('video/') ? 'video' : 'image');
+    return new File([buffer], name, {
+      type: file.type || 'application/octet-stream',
+      lastModified: file.lastModified || Date.now(),
+    });
+  } catch {
+    return file;
+  }
+}
+
+/** True when the browser can still read the file bytes. */
+async function fileIsReadable(file) {
+  try {
+    await file.slice(0, 1).arrayBuffer();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Uploads one file straight to Rapidfile when configured, with real progress.
  * Returns { storage: 'rapidfile', url } or { storage: 'local', limits } when the caller must use the server upload.
  */
 async function uploadMediaDirect(file, kind, mime, onProgress) {
+  if (!(await fileIsReadable(file))) {
+    throw new Error('تعذر قراءة الملف من الجهاز. أعيدي اختيار الملف ثم ارفعيه مباشرة.');
+  }
   const signRequest = {
     kind,
     name: file.name || (kind === 'image' ? 'image' : 'video'),
@@ -906,7 +936,7 @@ function openProductModal(product) {
       multiple: true,
       disabled: uploadingImages,
       'aria-label': 'اختيار صور من الجهاز',
-      onchange: (event) => {
+      onchange: async (event) => {
         const picked = [...event.target.files];
         if (!picked.length) return;
         if (picked.some((f) => !ALLOWED_IMAGE_TYPES.includes(detectedFileType(f, true)))) {
@@ -919,7 +949,8 @@ function openProductModal(product) {
           showToast(`الحد الأقصى ${MAX_IMAGES_PER_PRODUCT} صورة للمنتج الواحد`, 'error');
           pendingFiles = [];
         } else {
-          pendingFiles = picked;
+          // Keep the bytes now while the browser still has read access to them.
+          pendingFiles = await Promise.all(picked.map(rememberPickedFile));
         }
         renderImagesSection();
       },
@@ -954,7 +985,7 @@ function openProductModal(product) {
       h(
         'span',
         { class: 'hint' },
-        'JPEG/JPG أو PNG أو WebP أو AVIF أو HEIC/HEIF، حتى 20 ميجابايت للصورة. تُضغط الصور الكبيرة في المتصفح ثم تُرفع إلى التخزين.',
+        'JPEG/JPG أو PNG أو WebP أو AVIF أو HEIC/HEIF، حتى 20 ميجابايت للصورة. تُرفع الصورة كما هي دون ضغط في المتصفح.',
       ),
     );
   }
@@ -966,7 +997,7 @@ function openProductModal(product) {
       accept: 'video/mp4,video/webm,video/quicktime,.mov',
       disabled: uploadingVideo,
       'aria-label': 'اختيار فيديو المنتج',
-      onchange: (event) => {
+      onchange: async (event) => {
         const file = event.target.files?.[0];
         if (!file) return;
         if (!VIDEO_TYPES.includes(detectedFileType(file, false)) && !String(file.type || '').toLowerCase().startsWith('video/')) {
@@ -976,7 +1007,8 @@ function openProductModal(product) {
           pendingVideo = null;
           showToast('حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)', 'error');
         } else {
-          pendingVideo = file;
+          // Keep the bytes now while the browser still has read access to them.
+          pendingVideo = await rememberPickedFile(file);
         }
         renderVideoSection();
       },
@@ -1746,7 +1778,7 @@ function openCollectionModal(collection) {
           type: 'file',
           accept: `${ALLOWED_IMAGE_TYPES.join(',')},.jpg,.jpeg,.png,.webp,.avif,.heic,.heif`,
           'aria-label': 'اختيار صورة الغلاف',
-          onchange: (event) => {
+          onchange: async (event) => {
             const file = event.target.files?.[0];
             if (!file) return;
             const extension = file.name.toLowerCase().split('.').pop();
@@ -1760,7 +1792,8 @@ function openCollectionModal(collection) {
               files.list = [];
               showToast('حجم الصورة يتجاوز الحد المسموح (20 ميجابايت)', 'error');
             } else {
-              files.list = [file];
+              // Keep the bytes now while the browser still has read access to them.
+              files.list = [await rememberPickedFile(file)];
             }
           },
         }),
@@ -1804,7 +1837,7 @@ function openCollectionModal(collection) {
           'رفع الغلاف',
         ),
       ),
-      h('span', { class: 'hint' }, 'تُضغط الصور الكبيرة في المتصفح ثم تُرفع إلى التخزين (حتى 20 ميجابايت).'),
+      h('span', { class: 'hint' }, 'تُرفع الصورة كما هي دون ضغط في المتصفح (حتى 20 ميجابايت).'),
     );
   }
   renderCoverBlock();
@@ -2128,7 +2161,6 @@ async function renderSettings() {
 
   const whatsappInput = input({ value: settings.whatsapp_number || '', maxlength: '15', dir: 'ltr', inputmode: 'numeric', placeholder: '9677xxxxxxx' });
   const currencyInput = input({ value: settings.currency || '', maxlength: '10', placeholder: 'ر.ي' });
-  const deliveryInput = input({ type: 'number', min: '0', step: '1', value: settings.delivery_fee || '0' });
   const kickerInput = input({ value: settings.hero_kicker || '', maxlength: '60' });
   const titleInput = input({ value: settings.hero_title || '', maxlength: '100' });
   const subtitleInput = textarea({ maxlength: '300', rows: '2' });
@@ -2141,7 +2173,6 @@ async function renderSettings() {
     const payload = {
       whatsapp_number: whatsappInput.value.trim(),
       currency: currencyInput.value.trim(),
-      delivery_fee: Number(deliveryInput.value),
       hero_kicker: kickerInput.value.trim(),
       hero_title: titleInput.value.trim(),
       hero_subtitle: subtitleInput.value.trim(),
@@ -2170,7 +2201,6 @@ async function renderSettings() {
         hint: 'مثال لليمن: 9677xxxxxxx. تُرسل الطلبات إلى هذا الرقم.',
       }),
       field('العملة', currencyInput, { hint: 'تظهر بجانب الأسعار وفي رسالة واتساب، مثال: ر.ي' }),
-      field('رسوم التوصيل', deliveryInput, { hint: 'رقم صحيح. اكتبي 0 إذا كان التوصيل مجانياً.' }),
       field('نص الشريط التعريفي', announcementInput, { hint: 'يظهر أعلى الصفحة الرئيسية' }),
       field('العبارة الصغيرة في الهيرو', kickerInput, { span2: true }),
       field('عنوان الهيرو', titleInput, { span2: true }),
@@ -2189,8 +2219,8 @@ async function renderSettings() {
       showToast('أدخلي كلمة المرور الحالية والجديدة', 'error');
       return;
     }
-    if (newPw.value.length < 15) {
-      showToast('كلمة المرور الجديدة يجب أن تكون 15 حرفاً على الأقل', 'error');
+    if (newPw.value.length < 8) {
+      showToast('كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل', 'error');
       return;
     }
     if (newPw.value !== confirmPw.value) {
@@ -2215,6 +2245,26 @@ async function renderSettings() {
     }
   });
 
+  const recoveryInput = input({ type: 'password', autocomplete: 'new-password', maxlength: '200', placeholder: '8 أحرف على الأقل' });
+  const recoveryBtn = h('button', { type: 'button', class: 'btn btn-outline' }, h('span', { 'data-label': '' }, 'حفظ رمز الاستعادة'));
+  recoveryBtn.addEventListener('click', async () => {
+    const code = recoveryInput.value.trim();
+    if (code.length < 8) {
+      showToast('رمز الاستعادة يجب أن يكون 8 أحرف على الأقل', 'error');
+      return;
+    }
+    setButtonLoading(recoveryBtn, true, 'جارٍ الحفظ…', 'حفظ رمز الاستعادة');
+    try {
+      await adminApi('/api/admin/recovery-code', { method: 'POST', body: { recoveryCode: code } });
+      recoveryInput.value = '';
+      showToast('تم حفظ رمز الاستعادة. احفظيه في مكان آمن');
+    } catch (err) {
+      showToast(err?.message || 'تعذر حفظ رمز الاستعادة', 'error');
+    } finally {
+      setButtonLoading(recoveryBtn, false, 'جارٍ الحفظ…', 'حفظ رمز الاستعادة');
+    }
+  });
+
   const passwordPanel = h(
     'div',
     { class: 'panel' },
@@ -2222,11 +2272,20 @@ async function renderSettings() {
     h(
       'div',
       { class: 'stack' },
-      h('p', { class: 'muted small' }, 'استخدمي 15 حرفاً على الأقل. عند التغيير تُلغى كل الجلسات الأخرى تلقائياً.'),
+      h('p', { class: 'muted small' }, 'استخدمي 8 أحرف على الأقل. عند التغيير تُلغى كل الجلسات الأخرى تلقائياً.'),
       field('كلمة المرور الحالية', currentPw),
-      field('كلمة المرور الجديدة', newPw, { hint: '15 حرفاً على الأقل' }),
+      field('كلمة المرور الجديدة', newPw, { hint: '8 أحرف على الأقل' }),
       field('تأكيد كلمة المرور الجديدة', confirmPw),
       h('div', {}, changeBtn),
+    ),
+    h(
+      'div',
+      { class: 'stack', style: { marginBlockStart: '1.2rem', paddingBlockStart: '1.2rem', borderBlockStart: '1px solid var(--border)' } },
+      h('h2', {}, 'رمز استعادة كلمة المرور'),
+      h('p', { class: 'muted small' }, 'إذا نسيت كلمة المرور، اكتب هذا الرمز في صفحة «استعادة كلمة المرور» لتعيين كلمة مرور جديدة. احفظه في مكان آمن خارج الهاتف.'),
+      field('رمز الاستعادة الجديد', recoveryInput, { hint: '8 أحرف على الأقل. يمكنك تغييره في أي وقت.' }),
+      h('div', {}, recoveryBtn),
+      h('a', { class: 'link-btn', href: '/admin/reset-password.html' }, 'فتح صفحة استعادة كلمة المرور'),
     ),
   );
 
@@ -2234,7 +2293,7 @@ async function renderSettings() {
     h(
       'div',
       { class: 'view-head' },
-      h('p', { class: 'view-head__lead' }, 'تظهر هذه الإعدادات مباشرة في المتجر: رقم واتساب الطلبات، العملة، رسوم التوصيل، ونصوص الهيرو.'),
+      h('p', { class: 'view-head__lead' }, 'تظهر هذه الإعدادات مباشرة في المتجر: رقم واتساب الطلبات، العملة، ونصوص الهيرو.'),
     ),
     h('div', { class: 'two-col' }, settingsPanel, passwordPanel),
   );

@@ -243,12 +243,16 @@ export async function verifyRemoteUpload(rawUrl, kind) {
     );
   }
   const id = match[1];
-  let res;
+  let res = null;
   let lastError = null;
-  // A fresh upload can need a moment before the storage API lists it, so retry 404 and
-  // temporary failures a few times before giving up.
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    if (attempt > 0) await sleep(400 * attempt);
+  let file = null;
+  let notReady = false;
+  // A fresh upload can need a moment before the storage API lists it and before
+  // its status becomes "ready" (for example while the file is still scanning).
+  // Retry a few times and wait for the ready status before saving the link.
+  const maxAttempts = 6;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (attempt > 0) await sleep(500 * attempt);
     try {
       // eslint-disable-next-line no-await-in-loop
       res = await fetch(`${env.rapidfileApiUrl}/files/${encodeURIComponent(id)}`, {
@@ -261,21 +265,28 @@ export async function verifyRemoteUpload(rawUrl, kind) {
       continue;
     }
     if (res.status === 404 || res.status === 429 || res.status >= 500) continue;
-    break;
+    if (!res.ok) break;
+    const data = await res.json().catch(() => null);
+    const candidate = data?.file ?? data;
+    if (!candidate || candidate.id !== id) {
+      notReady = false;
+      continue;
+    }
+    const status = String(candidate.status || '').toLowerCase();
+    if (!status || status === 'ready') {
+      file = candidate;
+      break;
+    }
+    // Still uploading or being scanned: ask again after a short wait.
+    notReady = true;
   }
-  if (!res) {
-    logger.warn({ err: lastError, id }, 'rapidfile verify failed');
+  if (!file) {
+    if (res?.status === 404) throw new AppError(400, 'INVALID_UPLOAD_URL', 'الملف المرفوع غير موجود');
+    if (notReady) {
+      throw new AppError(502, 'UPLOAD_NOT_READY', 'الملف المرفوع قيد المعالجة. حاولي حفظه مرة أخرى بعد لحظات.');
+    }
+    logger.warn({ err: lastError, status: res?.status, id }, 'rapidfile verify failed');
     throw new AppError(502, 'UPLOAD_VERIFY_FAILED', 'تعذر التحقق من الملف المرفوع. حاولي مرة أخرى.');
-  }
-  if (res.status === 404) throw new AppError(400, 'INVALID_UPLOAD_URL', 'الملف المرفوع غير موجود');
-  if (!res.ok) {
-    logger.warn({ status: res.status, id }, 'rapidfile verify error');
-    throw new AppError(502, 'UPLOAD_VERIFY_FAILED', 'تعذر التحقق من الملف المرفوع. حاولي مرة أخرى.');
-  }
-  const data = await res.json().catch(() => null);
-  const file = data?.file ?? data;
-  if (!file || file.id !== id) {
-    throw new AppError(400, 'INVALID_UPLOAD_URL', 'الملف المرفوع غير موجود');
   }
   const type = String(file.type || '').toLowerCase();
   const typeOk = kind === 'image' ? type.startsWith('image/') : type.startsWith('video/');

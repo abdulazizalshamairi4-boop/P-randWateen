@@ -83,7 +83,7 @@ const phoneString = z
   .regex(/^[0-9+\-\s]{7,20}$/, 'رقم الهاتف غير صالح');
 
 export const loginBody = z.strictObject({
-  identifier: z.string().trim().min(1, 'أدخل البريد الإلكتروني أو اسم المستخدم').max(120, 'القيمة طويلة جداً'),
+  identifier: z.string().trim().min(1, 'أدخل بريدك الإلكتروني').max(120, 'القيمة طويلة جداً'),
   password: z.string().min(1, 'كلمة المرور مطلوبة').max(200),
 });
 
@@ -107,25 +107,29 @@ export const reviewBody = z.strictObject({
   body: z.string().trim().max(600, 'نص التقييم طويل جداً').optional().default(''),
 });
 
-export const twoFaBody = z
-  .strictObject({
-    code: z
-      .string()
-      .trim()
-      .regex(/^\d{6,8}$/, 'رمز التحقق يتكون من 6 أرقام')
-      .optional(),
-    recoveryCode: z.string().trim().max(40).min(4).optional(),
-  })
-  .refine((d) => Boolean(d.code || d.recoveryCode), {
-    message: 'أدخلي رمز التحقق أو رمز الاسترداد',
-  });
-
 export const passwordBody = z.strictObject({
   currentPassword: z.string().min(1, 'كلمة المرور الحالية مطلوبة').max(200),
   newPassword: z
     .string()
-    .min(15, 'كلمة المرور الجديدة يجب أن تكون 15 حرفاً على الأقل')
+    .min(8, 'كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل')
     .max(200, 'كلمة المرور طويلة جداً'),
+});
+
+export const resetPasswordBody = z.strictObject({
+  identifier: z.string().trim().min(1, 'أدخل بريدك الإلكتروني').max(120, 'القيمة طويلة جداً'),
+  recoveryCode: z.string().trim().min(4, 'رمز الاستعادة مطلوب').max(200, 'رمز الاستعادة طويل جداً'),
+  newPassword: z
+    .string()
+    .min(8, 'كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل')
+    .max(200, 'كلمة المرور طويلة جداً'),
+});
+
+export const recoveryCodeBody = z.strictObject({
+  recoveryCode: z
+    .string()
+    .trim()
+    .min(8, 'رمز الاستعادة يجب أن يكون 8 أحرف على الأقل')
+    .max(200, 'رمز الاستعادة طويل جداً'),
 });
 
 // ---------- Admin catalog ----------

@@ -10,6 +10,7 @@ import {
   getLoginAttempt,
   saveLoginAttempt,
   updateAdminPassword,
+  updateAdminRecoveryCode,
 } from '../repositories/admins.repo.js';
 import {
   bumpUserAuthVersion,
@@ -196,5 +197,63 @@ export async function changePassword(adminId, currentPassword, newPassword, ip) 
   const token = issueToken({ type: 'admin', id: updated.id, version });
   await addAuditLog({ action: 'password_changed', detail: `user=${admin.username}`, ip });
   return { ok: true, token };
+}
+
+/** Stores a hashed recovery code the admin can use to reset a forgotten password. */
+export async function setAdminRecoveryCode(adminId, recoveryCode, ip) {
+  const admin = await findAdminById(adminId);
+  if (!admin) throw new AppError(401, 'UNAUTHENTICATED', 'الجلسة غير صالحة');
+  const recoveryHash = await hashPassword(recoveryCode.trim());
+  await updateAdminRecoveryCode(admin.id, recoveryHash);
+  await addAuditLog({ action: 'recovery_code_set', detail: `user=${admin.username}`, ip });
+  return { ok: true };
+}
+
+function safeEqual(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+/**
+ * Resets an admin password with a recovery code (saved in the dashboard or set
+ * through the ADMIN_RECOVERY_CODE environment variable).
+ */
+export async function resetAdminPassword(identifier, recoveryCode, newPassword, ip) {
+  const cleanId = String(identifier || '').trim();
+  const key = `r:${cleanId.toLowerCase()}`;
+  const attempt = await getLoginAttempt(key);
+  checkLock(key, attempt);
+
+  const admin = await findAdminByIdentifier(cleanId);
+  if (!admin) {
+    await recordFailure(key, attempt, ip, `reset=${key}`);
+    throw new AppError(401, 'INVALID_RECOVERY', 'اسم المستخدم أو رمز الاستعادة غير صحيح');
+  }
+
+  const storedHash = admin.recovery_code_hash || '';
+  const envCode = env.adminRecoveryCode;
+  if (!storedHash && !envCode) {
+    throw new AppError(
+      400,
+      'RECOVERY_NOT_SET',
+      'لم يُضبط رمز استعادة لهذا الحساب بعد.',
+    );
+  }
+
+  const code = String(recoveryCode || '').trim();
+  const okStored = storedHash ? await verifyPassword(storedHash, code) : false;
+  const okEnv = envCode ? safeEqual(envCode, code) : false;
+  if (!okStored && !okEnv) {
+    await recordFailure(key, attempt, ip, `reset=${key}`);
+    throw new AppError(401, 'INVALID_RECOVERY', 'اسم المستخدم أو رمز الاستعادة غير صحيح');
+  }
+
+  await clearLoginAttempts(key);
+  const passwordHash = await hashPassword(newPassword);
+  await updateAdminPassword(admin.id, passwordHash);
+  await bumpAdminAuthVersion(admin.id);
+  await addAuditLog({ action: 'password_reset', detail: `user=${admin.username}`, ip });
+  return { ok: true };
 }
 

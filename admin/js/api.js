@@ -107,7 +107,7 @@ export function adminUpload(path, formData, onProgress = () => {}) {
     xhr.upload.addEventListener('load', () => onProgress(100));
     xhr.addEventListener('error', () => {
       const message = navigator.onLine
-        ? 'تعذر الوصول إلى الخادم. قد تكون البيانات الخلوية ضعيفة أو الخادم غير متاح مؤقتاً.'
+        ? 'انقطع الاتصال أثناء رفع الملف إلى الخادم. تحققي من الشبكة ثم حاولي مرة أخرى.'
         : 'الجهاز غير متصل بالإنترنت. اتصلي بالشبكة ثم حاولي مرة أخرى.';
       reject(new AdminApiError(0, 'NETWORK_ERROR', message));
     });

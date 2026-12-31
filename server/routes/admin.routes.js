@@ -3,7 +3,7 @@ import { requireAdmin } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { loginLimiter } from '../middleware/security.js';
 import { uploadCover, uploadForwardFile, uploadImages, uploadProductVideo } from '../middleware/upload.js';
-import { changePasswordHandler, meHandler } from '../controllers/admin.auth.controller.js';
+import { changePasswordHandler, meHandler, setRecoveryCodeHandler } from '../controllers/admin.auth.controller.js';
 import {
   loginHandler,
   logoutHandler,
@@ -54,9 +54,9 @@ import {
   orderStatusBody,
   passwordBody,
   productBody,
+  recoveryCodeBody,
   settingsBody,
   testimonialBody,
-  twoFaBody,
   uploadSignBody,
 } from './validators.js';
 
@@ -71,6 +71,7 @@ router.use(requireAdmin);
 
 router.get('/me', ...meHandler);
 router.post('/password', requireAdmin, validate(passwordBody), changePasswordHandler[1]);
+router.post('/recovery-code', requireAdmin, validate(recoveryCodeBody), setRecoveryCodeHandler[1]);
 
 router.get('/stats', statsHandler);
 
