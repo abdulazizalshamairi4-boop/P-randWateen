@@ -42,3 +42,33 @@ export async function createReview({ productId, userId, rating, body }) {
     .run(productId, userId, rating, body || null);
   return getDb().prepare('SELECT * FROM product_reviews WHERE id = ?').get(info.lastInsertRowid);
 }
+
+/** Every product review for the admin dashboard, newest first. */
+export async function listAllReviewsAdmin() {
+  const rows = await getDb()
+    .prepare(
+      `SELECT r.id, r.product_id, r.user_id, r.rating, r.body, r.created_at,
+              u.name AS user_name, p.name AS product_name, p.slug AS product_slug
+       FROM product_reviews r
+       LEFT JOIN users u ON u.id = r.user_id
+       LEFT JOIN products p ON p.id = r.product_id
+       ORDER BY r.created_at DESC, r.id DESC`,
+    )
+    .all();
+  return rows.map((r) => ({
+    id: r.id,
+    productId: r.product_id,
+    productName: r.product_name || '',
+    productSlug: r.product_slug || '',
+    userId: r.user_id,
+    userName: r.user_name || '',
+    rating: r.rating,
+    body: r.body || '',
+    createdAt: r.created_at,
+  }));
+}
+
+export async function deleteReviewById(id) {
+  const info = await getDb().prepare('DELETE FROM product_reviews WHERE id = ?').run(id);
+  return info.changes > 0;
+}

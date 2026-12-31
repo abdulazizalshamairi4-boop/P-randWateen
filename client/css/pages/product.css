@@ -4,6 +4,43 @@
   padding-block: 1.1rem 1.5rem;
 }
 
+/* ---------- Back button ---------- */
+
+.product-back {
+  display: flex;
+  justify-content: flex-start;
+  margin-block-end: 0.6rem;
+}
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 1rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-heading);
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+  box-shadow: var(--shadow-sm);
+  transition: color 200ms var(--ease), border-color 200ms var(--ease), background-color 200ms var(--ease), transform 200ms var(--ease);
+}
+.back-btn svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.back-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+.back-btn:active {
+  transform: scale(0.97);
+}
+
 .product-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
@@ -642,8 +679,16 @@
   .product-wrap {
     padding-block: 0.75rem 1.1rem;
   }
-  .breadcrumbs {
-    font-size: 0.78rem;
+  .product-back {
+    margin-block-end: 0.45rem;
+  }
+  .back-btn {
+    padding: 0.4rem 0.85rem;
+    font-size: 0.82rem;
+  }
+  .back-btn svg {
+    width: 16px;
+    height: 16px;
   }
   .product-layout {
     gap: 1.25rem;

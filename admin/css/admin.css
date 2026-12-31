@@ -1315,7 +1315,8 @@ ul {
   .table--products tbody td:last-child,
   .table--categories tbody td:last-child,
   .table--collections tbody td:last-child,
-  .table--testimonials tbody td:last-child {
+  .table--testimonials tbody td:last-child,
+  .table--reviews tbody td:last-child {
     grid-column: 1 / -1;
     flex-direction: row;
     align-items: center;
@@ -1378,4 +1379,22 @@ ul {
   .table--testimonials tbody td:nth-child(2) {
     grid-column: 1 / -1;
   }
+
+  .table--reviews tbody td:nth-child(1)::before { content: 'العميلة'; }
+  .table--reviews tbody td:nth-child(2)::before { content: 'العباية'; }
+  .table--reviews tbody td:nth-child(3)::before { content: 'النجوم'; }
+  .table--reviews tbody td:nth-child(4)::before { content: 'التعليق'; }
+  .table--reviews tbody td:nth-child(5)::before { content: 'التاريخ'; }
+  .table--reviews tbody td:nth-child(6)::before { content: 'إجراءات'; }
+  .table--reviews tbody td:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+}
+
+.review-stars {
+  color: var(--accent);
+  letter-spacing: 1px;
+  white-space: nowrap;
+  direction: ltr;
+  display: inline-block;
 }

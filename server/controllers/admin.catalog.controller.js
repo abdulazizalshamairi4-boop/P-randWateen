@@ -52,6 +52,7 @@ import {
   listAllTestimonials,
   updateTestimonial,
 } from '../repositories/testimonials.repo.js';
+import { deleteReviewById, listAllReviewsAdmin } from '../repositories/reviews.repo.js';
 import { addAuditLog } from '../repositories/admins.repo.js';
 
 const MAX_IMAGES_PER_PRODUCT = 12;
@@ -399,5 +400,19 @@ export const deleteTestimonialHandler = asyncHandler(async (req, res) => {
   if (!(await findTestimonialById(id))) throw new AppError(404, 'TESTIMONIAL_NOT_FOUND', 'الرأي غير موجود');
   await deleteTestimonial(id);
   await logAdmin(req, 'testimonial_deleted', `id=${id}`);
+  res.json({ ok: true });
+});
+
+// ---------- Product reviews ----------
+
+export const listReviewsAdminHandler = asyncHandler(async (req, res) => {
+  res.json({ items: await listAllReviewsAdmin() });
+});
+
+export const deleteReviewHandler = asyncHandler(async (req, res) => {
+  const id = intQueryParam(req.params.id);
+  const removed = await deleteReviewById(id);
+  if (!removed) throw new AppError(404, 'REVIEW_NOT_FOUND', 'التقييم غير موجود');
+  await logAdmin(req, 'review_deleted', `id=${id}`);
   res.json({ ok: true });
 });

@@ -73,6 +73,7 @@ export function createProductCard(product, { currency = 'ر.ي', showFavorite = 
           height: '800',
         })
       : null,
+    h('span', { class: 'card-cta', 'aria-hidden': 'true' }, 'اضغطي لرؤية التفاصيل'),
   );
 
   let favBtn = null;
@@ -133,7 +134,12 @@ export function createProductCard(product, { currency = 'ر.ي', showFavorite = 
       h(
         'div',
         { class: 'price-row' },
-        h('span', { class: `price-now${hasSale ? ' price-now--sale' : ''}` }, formatPrice(finalPrice, currency)),
+        h(
+          'span',
+          { class: 'price-box' },
+          h('span', { class: 'price-label' }, 'السعر'),
+          h('span', { class: `price-now${hasSale ? ' price-now--sale' : ''}` }, formatPrice(finalPrice, currency)),
+        ),
         hasSale ? h('span', { class: 'price-old' }, formatPrice(product.price, currency)) : null,
       ),
     ),

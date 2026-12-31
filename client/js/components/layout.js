@@ -39,10 +39,44 @@ function skeletonGrid() {
   return h('div', { class: 'nav-skeleton__grid' }, Array.from({ length: 4 }, () => skeletonCard()));
 }
 
+function skeletonFeatured() {
+  return h(
+    'div',
+    { class: 'nav-skeleton__featured' },
+    Array.from({ length: 3 }, () =>
+      h(
+        'div',
+        { class: 'nav-skeleton__slide' },
+        h('div', { class: 'skeleton nav-skeleton__slide-img' }),
+        h('div', { class: 'skeleton nav-skeleton__slide-line' }),
+      ),
+    ),
+  );
+}
+
+function skeletonDetail() {
+  return h(
+    'div',
+    { class: 'nav-skeleton__detail' },
+    h('div', { class: 'skeleton nav-skeleton__gallery' }),
+    h(
+      'div',
+      { class: 'nav-skeleton__info' },
+      h('div', { class: 'skeleton nav-skeleton__ln nav-skeleton__ln--md' }),
+      h('div', { class: 'skeleton nav-skeleton__ln nav-skeleton__ln--lg' }),
+      h('div', { class: 'skeleton nav-skeleton__ln nav-skeleton__ln--md' }),
+      h('div', { class: 'skeleton nav-skeleton__ln nav-skeleton__ln--sm' }),
+      h('div', { class: 'skeleton nav-skeleton__ln nav-skeleton__ln--sm' }),
+      h('div', { class: 'skeleton nav-skeleton__btn' }),
+    ),
+  );
+}
+
 function skeletonKindFor(pathname) {
   if (pathname === '/products.html') return 'chapter';
   if (pathname === '/' || pathname === '/index.html') return 'home';
   if (pathname === '/favorites.html') return 'grid';
+  if (pathname === '/product.html') return 'product';
   return 'panel';
 }
 
@@ -59,7 +93,14 @@ function makeNavSkeleton(kind) {
     return [h('div', { class: 'skeleton nav-skeleton__cover' }), skeletonGrid()];
   }
   if (kind === 'home') {
-    return [h('div', { class: 'skeleton nav-skeleton__hero' }), skeletonGrid()];
+    return [
+      h('div', { class: 'skeleton nav-skeleton__hero' }),
+      h('div', { class: 'skeleton nav-skeleton__line' }),
+      skeletonFeatured(),
+    ];
+  }
+  if (kind === 'product') {
+    return [skeletonDetail()];
   }
   return [h('div', { class: 'skeleton nav-skeleton__line' }), skeletonGrid()];
 }

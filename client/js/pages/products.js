@@ -12,9 +12,27 @@ import { prefersReducedMotion } from '../theme.js';
 
 mountLayout('products');
 
+/* Compact the sticky bar after a short scroll to free room on small screens. */
+let barFrame = 0;
+function updateBarState() {
+  barFrame = 0;
+  const bar = document.getElementById('products-bar');
+  if (!bar) return;
+  bar.classList.toggle('is-scrolled', window.scrollY > 60);
+}
+window.addEventListener(
+  'scroll',
+  () => {
+    if (!barFrame) barFrame = requestAnimationFrame(updateBarState);
+  },
+  { passive: true },
+);
+updateBarState();
+
 const ORDINALS = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر'];
 
 const dom = {
+  bar: document.getElementById('products-bar'),
   categoryChips: document.getElementById('category-chips'),
   offersFilter: document.getElementById('offers-filter'),
   searchForm: document.getElementById('search-form'),

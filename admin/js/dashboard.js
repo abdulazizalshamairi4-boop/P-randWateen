@@ -52,6 +52,7 @@ const VIEW_TITLES = {
   categories: 'التصنيفات',
   collections: 'المجموعات (الحكايات)',
   testimonials: 'آراء العميلات',
+  reviews: 'تقييمات العميلات',
   settings: 'الإعدادات',
 };
 
@@ -166,6 +167,7 @@ const VIEW_RENDERERS = {
   categories: renderCategories,
   collections: renderCollections,
   testimonials: renderTestimonials,
+  reviews: renderReviews,
   settings: renderSettings,
 };
 
@@ -1990,6 +1992,111 @@ function openTestimonialModal(testimonial) {
       setButtonLoading(saveBtn, false, 'جارٍ الحفظ…', testimonial ? 'حفظ التعديلات' : 'إضافة');
     }
   });
+}
+
+/* =================== PRODUCT REVIEWS =================== */
+
+function reviewStars(rating) {
+  const n = Math.max(0, Math.min(5, Number(rating) || 0));
+  return h(
+    'span',
+    { class: 'review-stars', 'aria-label': `التقييم ${n} من 5`, title: `${n} من 5` },
+    '★'.repeat(n) + '☆'.repeat(5 - n),
+  );
+}
+
+async function renderReviews() {
+  loadingPanel('جارٍ تحميل التقييمات…');
+  let items;
+  try {
+    const res = await adminApi('/api/admin/reviews');
+    items = res.items || [];
+  } catch (err) {
+    errorPanel(err, renderReviews);
+    return;
+  }
+
+  const rows = items.map((r) =>
+    h(
+      'tr',
+      {},
+      h('td', { class: 'cell-main' }, r.userName || '—'),
+      h('td', {}, r.productName || '—'),
+      h('td', {}, reviewStars(r.rating)),
+      h('td', { style: { maxWidth: '420px' } }, r.body || '—'),
+      h('td', {}, formatDate(r.createdAt)),
+      h(
+        'td',
+        {},
+        h(
+          'div',
+          { class: 'cell-actions' },
+          h('button', {
+            type: 'button',
+            class: 'mini-icon-btn mini-icon-btn--danger',
+            'aria-label': 'حذف التقييم',
+            title: 'حذف',
+            html: ICONS.trash,
+            onclick: async () => {
+              const ok = await confirmDialog({
+                title: 'حذف التقييم',
+                message: 'سيُحذف هذا التقييم نهائياً من صفحة العباية. هل تريدين المتابعة؟',
+                confirmLabel: 'حذف',
+                danger: true,
+              });
+              if (!ok) return;
+              try {
+                await adminApi(`/api/admin/reviews/${r.id}`, { method: 'DELETE' });
+                showToast('تم حذف التقييم');
+                renderReviews();
+              } catch (err) {
+                showToast(err?.message || 'تعذر حذف التقييم', 'error');
+              }
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+
+  viewRoot.replaceChildren(
+    h(
+      'div',
+      { class: 'view-head' },
+      h(
+        'p',
+        { class: 'view-head__lead' },
+        'تقييمات العميلات على العبايات كما تظهر في صفحات المنتجات. الحذف يزيل التقييم من المتجر.',
+      ),
+    ),
+    h(
+      'div',
+      { class: 'panel panel--flush' },
+      h(
+        'div',
+        { class: 'table-wrap' },
+        h(
+          'table',
+          { class: 'table table--reviews' },
+          h(
+            'thead',
+            {},
+            h(
+              'tr',
+              {},
+              h('th', {}, 'العميلة'),
+              h('th', {}, 'العباية'),
+              h('th', {}, 'النجوم'),
+              h('th', {}, 'التعليق'),
+              h('th', {}, 'التاريخ'),
+              h('th', {}, 'إجراءات'),
+            ),
+          ),
+          h('tbody', {}, rows.length ? rows : emptyRow(6, 'لا توجد تقييمات بعد.')),
+        ),
+      ),
+    ),
+  );
 }
 
 /* =================== SETTINGS =================== */

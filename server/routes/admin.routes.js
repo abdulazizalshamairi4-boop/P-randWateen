@@ -18,12 +18,14 @@ import {
   deleteProductHandler,
   deleteProductImageHandler,
   deleteProductVideoHandler,
+  deleteReviewHandler,
   deleteTestimonialHandler,
   forwardUploadHandler,
   listCategoriesAdminHandler,
   signUploadHandler,
   listCollectionsAdminHandler,
   listProductsAdminHandler,
+  listReviewsAdminHandler,
   listTestimonialsAdminHandler,
   updateCategoryHandler,
   updateCollectionHandler,
@@ -124,6 +126,10 @@ router.get('/testimonials', listTestimonialsAdminHandler);
 router.post('/testimonials', validate(testimonialBody), createTestimonialHandler);
 router.put('/testimonials/:id', validate(idParams, 'params'), validate(testimonialBody), updateTestimonialHandler);
 router.delete('/testimonials/:id', validate(idParams, 'params'), deleteTestimonialHandler);
+
+// Product reviews
+router.get('/reviews', listReviewsAdminHandler);
+router.delete('/reviews/:id', validate(idParams, 'params'), deleteReviewHandler);
 
 // Orders
 router.get('/orders', validate(adminOrdersQuery, 'query'), listOrdersHandler);

@@ -19,7 +19,7 @@ import { getAuthUser, loginUrl } from '../auth.js';
 mountLayout('product');
 
 const root = document.getElementById('product-root');
-const breadcrumbs = document.getElementById('breadcrumbs');
+const backBtn = document.getElementById('back-btn');
 const relatedSection = document.getElementById('related-section');
 const relatedGrid = document.getElementById('related-grid');
 const slug = new URLSearchParams(window.location.search).get('slug') || '';
@@ -59,6 +59,8 @@ async function openLightbox(images, index, title) {
 /* ---------- States ---------- */
 
 function renderSkeleton() {
+  // product.html already ships the same skeleton, so keep it instead of redrawing it.
+  if (root.firstElementChild?.classList.contains('detail-skeleton')) return;
   root.replaceChildren(
     h(
       'div',
@@ -104,22 +106,27 @@ function renderNotFound() {
   );
 }
 
-function setBreadcrumb(product) {
-  breadcrumbs.replaceChildren(
-    h('a', { href: '/index.html' }, 'الرئيسية'),
-    h('span', { 'aria-hidden': 'true' }, '/'),
-    h('a', { href: '/products.html' }, 'العبايات'),
-    h('span', { 'aria-hidden': 'true' }, '/'),
-    h('a', { href: `/products.html?category=${encodeURIComponent(product.category.slug)}` }, product.category.name),
-    h('span', { 'aria-hidden': 'true' }, '/'),
-    h('span', { 'aria-current': 'page' }, product.name),
-  );
+function initBackButton() {
+  backBtn?.addEventListener('click', () => {
+    let fromSameSite = false;
+    try {
+      fromSameSite = !!document.referrer && new URL(document.referrer).origin === window.location.origin;
+    } catch {
+      fromSameSite = false;
+    }
+    if (fromSameSite && window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.location.href = '/products.html';
+    }
+  });
 }
+
+initBackButton();
 
 /* ---------- Product view ---------- */
 
 function renderProduct({ product, related, currency, reviews, user }) {
-  setBreadcrumb(product);
   document.title = `${product.name} | وتين`;
 
   const images = product.images?.length ? product.images : ['/favicon.svg'];
