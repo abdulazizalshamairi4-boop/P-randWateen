@@ -24,8 +24,10 @@ export function buildOrderMessage({ order, items, currency }) {
     );
   }
   lines.push('----------------------------');
-  lines.push(`المجموع الفرعي: ${formatMoney(order.subtotal, currency)}`);
-  lines.push(`رسوم التوصيل: ${formatMoney(order.delivery_fee, currency)}`);
+  if (Number(order.delivery_fee) > 0) {
+    lines.push(`المجموع الفرعي: ${formatMoney(order.subtotal, currency)}`);
+    lines.push(`رسوم التوصيل: ${formatMoney(order.delivery_fee, currency)}`);
+  }
   lines.push(`الإجمالي: ${formatMoney(order.total, currency)}`);
   if (order.notes) lines.push(`ملاحظات: ${order.notes}`);
   return lines.join('\n');

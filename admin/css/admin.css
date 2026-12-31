@@ -597,6 +597,36 @@ ul {
   flex-direction: column;
   gap: 0.95rem;
 }
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.password-field .input {
+  width: 100%;
+  padding-inline-end: 2.85rem;
+}
+.password-toggle {
+  position: absolute;
+  inset-inline-end: 0.35rem;
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+  color: var(--muted);
+  background: transparent;
+  transition: color 180ms var(--ease), background-color 180ms var(--ease);
+}
+.password-toggle:hover,
+.password-toggle:focus-visible {
+  color: var(--primary);
+  background: var(--soft);
+}
+.password-toggle svg {
+  width: 20px;
+  height: 20px;
+}
 .login-foot {
   text-align: center;
   font-size: 0.82rem;

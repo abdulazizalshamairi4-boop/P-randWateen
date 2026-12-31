@@ -60,12 +60,13 @@ export async function quoteItems(rawItems) {
 
   const availableItems = items.filter((i) => i.available);
   const subtotal = availableItems.reduce((sum, i) => sum + i.lineTotal, 0);
-  const deliveryFee = availableItems.length ? settings.deliveryFee : 0;
+  // No delivery fee is added: the order total is the exact sum of the selected items.
+  const deliveryFee = 0;
   return {
     items,
     subtotal,
     deliveryFee,
-    total: availableItems.length ? subtotal + deliveryFee : 0,
+    total: availableItems.length ? subtotal : 0,
     currency: settings.currency,
   };
 }

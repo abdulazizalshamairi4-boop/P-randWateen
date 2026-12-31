@@ -285,6 +285,9 @@ async function migrate(database) {
   if (!(await hasColumn(database, 'admins', 'auth_version'))) {
     await database.exec('ALTER TABLE admins ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0');
   }
+  if (!(await hasColumn(database, 'admins', 'recovery_code_hash'))) {
+    await database.exec('ALTER TABLE admins ADD COLUMN recovery_code_hash TEXT');
+  }
   if (!(await hasColumn(database, 'users', 'auth_version'))) {
     await database.exec('ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0');
   }
@@ -340,6 +343,9 @@ async function migrate(database) {
   await database
     .prepare("UPDATE admins SET email = ? WHERE username = ? AND (email IS NULL OR email = '')")
     .run(env.adminEmail, env.adminUsername);
+  // Orders show the exact item price only: no delivery fee is added anymore.
+  await database.prepare("UPDATE settings SET value = '0' WHERE key = 'delivery_fee' AND value != '0'").run();
+  await database.prepare('UPDATE orders SET total = subtotal, delivery_fee = 0 WHERE delivery_fee != 0 OR total != subtotal').run();
 }
 
 /**

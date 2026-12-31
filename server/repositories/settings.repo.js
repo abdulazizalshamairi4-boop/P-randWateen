@@ -3,7 +3,7 @@ import { getDb } from '../db/connection.js';
 export const DEFAULT_SETTINGS = {
   whatsapp_number: '967770000000',
   currency: 'ر.ي',
-  delivery_fee: '2000',
+  delivery_fee: '0',
   hero_kicker: 'مجموعة العبايات الفاخرة',
   hero_title: 'حكايةُ قماشٍ تُروى بخطوة',
   hero_subtitle: 'عبايات جاهزة بمقاسات مدروسة وخامات منتقاة، تصل إليكِ حيث كنتِ.',

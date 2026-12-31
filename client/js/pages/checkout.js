@@ -389,11 +389,16 @@ function renderSummary() {
     quote.items.map(createCartItem),
   );
 
+  const fee = Number(quote.deliveryFee) || 0;
   const totals = h(
     'div',
     { class: 'summary-totals' },
-    h('div', { class: 'summary-row' }, h('span', {}, 'المجموع الفرعي'), h('strong', {}, formatPrice(quote.subtotal, state.currency))),
-    h('div', { class: 'summary-row' }, h('span', {}, 'رسوم التوصيل'), h('strong', {}, formatPrice(quote.deliveryFee, state.currency))),
+    fee > 0
+      ? h('div', { class: 'summary-row' }, h('span', {}, 'المجموع الفرعي'), h('strong', {}, formatPrice(quote.subtotal, state.currency)))
+      : null,
+    fee > 0
+      ? h('div', { class: 'summary-row' }, h('span', {}, 'رسوم التوصيل'), h('strong', {}, formatPrice(fee, state.currency)))
+      : null,
     h(
       'div',
       { class: 'summary-row summary-row--total' },

@@ -7,6 +7,7 @@ import {
   publicAdmin,
   publicUser,
   registerUser,
+  resetAdminPassword,
   verifyToken,
 } from '../services/auth.service.js';
 
@@ -73,6 +74,12 @@ export const loginHandler = asyncHandler(async (req, res) => {
   await addAuditLog({ action: 'login_success', detail: `user=${user.id}`, ip: req.ip });
   res.cookie('wateen_token', token, cookieOpts());
   return res.json({ user, token, role: 'customer', redirect: '/account.html' });
+});
+
+export const resetPasswordHandler = asyncHandler(async (req, res) => {
+  const { identifier, recoveryCode, newPassword } = req.validatedBody;
+  const result = await resetAdminPassword(identifier, recoveryCode, newPassword, req.ip);
+  res.json(result);
 });
 
 export const logoutHandler = asyncHandler(async (req, res) => {

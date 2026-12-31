@@ -547,7 +547,7 @@ test('orders use DB prices and never check or deduct product stock', async () =>
   });
   assert.equal(order.status, 201, JSON.stringify(order.data));
   assert.match(order.data.orderNo, /^WTN-\d{8}-\d{4}$/);
-  assert.equal(order.data.total, 31000 + settings.deliveryFee);
+  assert.equal(order.data.total, 31000);
   assert.match(order.data.whatsappUrl, /^https:\/\/wa\.me\/\d+\?text=/);
   const decoded = decodeURIComponent(order.data.whatsappUrl.split('?text=')[1]);
   assert.ok(decoded.includes(order.data.orderNo));

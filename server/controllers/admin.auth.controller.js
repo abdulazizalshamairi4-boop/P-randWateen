@@ -1,7 +1,7 @@
 import { requireAdmin } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errors.js';
 import { findAdminById } from '../repositories/admins.repo.js';
-import { changePassword, publicAdmin } from '../services/auth.service.js';
+import { changePassword, publicAdmin, setAdminRecoveryCode } from '../services/auth.service.js';
 import { cookieOpts } from './auth.controller.js';
 
 function getTokenFromReq(req) {
@@ -38,5 +38,11 @@ export const changePasswordHandler = [requireAdmin, asyncHandler(async (req, res
       maxAge: 365 * 24 * 60 * 60 * 1000,
     });
   }
+  res.json(result);
+})];
+
+export const setRecoveryCodeHandler = [requireAdmin, asyncHandler(async (req, res) => {
+  const { recoveryCode } = req.validatedBody;
+  const result = await setAdminRecoveryCode(req.adminId, recoveryCode, req.ip);
   res.json(result);
 })];

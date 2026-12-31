@@ -32,6 +32,10 @@ export async function updateAdminPassword(id, passwordHash) {
   await getDb().prepare('UPDATE admins SET password_hash = ? WHERE id = ?').run(passwordHash, id);
 }
 
+export async function updateAdminRecoveryCode(id, recoveryHash) {
+  await getDb().prepare('UPDATE admins SET recovery_code_hash = ? WHERE id = ?').run(recoveryHash, id);
+}
+
 export async function bumpAdminAuthVersion(id) {
   await getDb().prepare('UPDATE admins SET auth_version = auth_version + 1 WHERE id = ?').run(id);
   const admin = await findAdminById(id);

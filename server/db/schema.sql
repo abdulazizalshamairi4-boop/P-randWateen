@@ -15,6 +15,7 @@ CREATE TABLE admins (
   password_hash TEXT NOT NULL,
   totp_secret   TEXT,
   recovery_hashes TEXT,
+  recovery_code_hash TEXT,
   auth_version  INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
