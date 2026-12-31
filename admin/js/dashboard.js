@@ -534,29 +534,45 @@ function isTemporaryError(err) {
 }
 
 /**
- * Copies a file the user just picked into memory. On Android the browser can lose
- * read access to a gallery file after some time, so the bytes are kept right away.
+ * Copies a picked file (<= 20 MB) into memory right away while Android still grants
+ * read access. Falls back to FileReader when arrayBuffer() fails; larger videos keep
+ * their live <input> File handle so mobile RAM is not doubled.
  */
-async function rememberPickedFile(file) {
-  try {
-    const buffer = await file.arrayBuffer();
-    const name = file.name || (String(file.type || '').startsWith('video/') ? 'video' : 'image');
-    return new File([buffer], name, {
-      type: file.type || 'application/octet-stream',
-      lastModified: file.lastModified || Date.now(),
-    });
-  } catch {
-    return file;
-  }
+function readWithFileReader(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('FileReader failed'));
+    reader.readAsArrayBuffer(file);
+  });
 }
 
-/** True when the browser can still read the file bytes. */
-async function fileIsReadable(file) {
+async function rememberPickedFile(file) {
+  if (!file || file.size > 20 * 1024 * 1024) return file;
+  let buffer;
+  try {
+    buffer = await file.arrayBuffer();
+  } catch {
+    try {
+      buffer = await readWithFileReader(file);
+    } catch {
+      return file;
+    }
+  }
+  const name = file.name || (String(file.type || '').startsWith('video/') ? 'video' : 'image');
+  return new File([buffer], name, {
+    type: file.type || 'application/octet-stream',
+    lastModified: file.lastModified || Date.now(),
+  });
+}
+
+/** Returns null when readable, or the browser error name when the file cannot be read. */
+async function readFileErrorName(file) {
   try {
     await file.slice(0, 1).arrayBuffer();
-    return true;
-  } catch {
-    return false;
+    return null;
+  } catch (err) {
+    return err?.name || 'NotReadableError';
   }
 }
 
@@ -565,9 +581,6 @@ async function fileIsReadable(file) {
  * Returns { storage: 'rapidfile', url } or { storage: 'local', limits } when the caller must use the server upload.
  */
 async function uploadMediaDirect(file, kind, mime, onProgress) {
-  if (!(await fileIsReadable(file))) {
-    throw new Error('تعذر قراءة الملف من الجهاز. أعيدي اختيار الملف ثم ارفعيه مباشرة.');
-  }
   const signRequest = {
     kind,
     name: file.name || (kind === 'image' ? 'image' : 'video'),
@@ -582,9 +595,16 @@ async function uploadMediaDirect(file, kind, mime, onProgress) {
     return { storage: 'local', limits: sign?.limits || null };
   }
   try {
+    let useInitialSign = true;
     const uploaded = await uploadFile(file, {
-      // A function, not a fixed object: the SDK asks for a fresh signature on every retry.
-      getUpload: async () => adminApi('/api/admin/uploads/sign', { method: 'POST', body: signRequest }),
+      // Reuse the first signature, and request a fresh one on every retry.
+      getUpload: async () => {
+        if (useInitialSign) {
+          useInitialSign = false;
+          return sign;
+        }
+        return adminApi('/api/admin/uploads/sign', { method: 'POST', body: signRequest });
+      },
       onProgress: ({ percent }) => onProgress(Math.min(100, Math.round(percent))),
       retries: 2,
     });
@@ -592,6 +612,10 @@ async function uploadMediaDirect(file, kind, mime, onProgress) {
     return { storage: 'rapidfile', url: uploaded.url };
   } catch (err) {
     if (err?.name === 'AbortError') throw new Error('تم إلغاء الرفع');
+    const readErr = await readFileErrorName(file);
+    if (readErr) {
+      throw new Error(`تعذر قراءة الملف من الجهاز (${readErr}). أعيدي اختيار الملف أو اختاريه من «الملفات».`);
+    }
     if (!(err instanceof UploadError && err.status === 413)) {
       // Some mobile networks block the storage host, or the direct upload keeps dropping.
       // Send the file through our server instead.
@@ -608,6 +632,9 @@ async function uploadMediaDirect(file, kind, mime, onProgress) {
         if (proxied?.url) return { storage: 'rapidfile', url: proxied.url };
       } catch (proxyErr) {
         if (proxyErr?.status === 413) throw new Error('حجم الملف أكبر من الحد المسموح.');
+        if (proxyErr?.status === 0 && err instanceof UploadError && err.status > 0) {
+          throw new Error(err.message || proxyErr.message);
+        }
         if (proxyErr?.message) throw proxyErr;
       }
     }
@@ -723,6 +750,10 @@ function openProductModal(product) {
   let pendingVideo = null;
   let uploadingImages = false;
   let uploadingVideo = false;
+  let preparingImages = false;
+  let preparingVideo = false;
+  let imagePickSeq = 0;
+  let videoPickSeq = 0;
   const MAX_IMAGES_PER_PRODUCT = 12;
 
   function detectedFileType(file, imageUpload) {
@@ -755,14 +786,13 @@ function openProductModal(product) {
   const videoProgress = h('progress', { class: 'upload-progress', max: '100', value: '0', hidden: true, 'aria-label': 'تقدم رفع الفيديو' });
   const videoProgressText = h('span', { class: 'hint', hidden: true });
   async function uploadPendingImages(btn, { throwOnError = false, showSuccess = true, refresh = true } = {}) {
-    if (uploadingImages || !pendingFiles.length) return;
+    if (uploadingImages || preparingImages || !pendingFiles.length) return;
     if (!editing) {
       showToast('احفظي المنتج أولاً، وستُرفع الصور المختارة تلقائياً', 'error');
       return;
     }
     uploadingImages = true;
-    const activeImageInput = imagesSection.querySelector('input[type="file"]');
-    if (activeImageInput) activeImageInput.disabled = true;
+    renderImagesSection();
     if (btn) setButtonLoading(btn, true, 'جارٍ الرفع…', 'رفع الصور المختارة');
     imageProgress.hidden = false;
     imageProgressText.hidden = false;
@@ -807,6 +837,7 @@ function openProductModal(product) {
         pendingFiles = files.slice(index + 1);
       }
       pendingFiles = [];
+      imageInput.value = '';
       if (showSuccess) showToast('تم رفع الصور بنجاح');
       if (refresh) refreshProductsBackdrop();
     } catch (err) {
@@ -822,7 +853,7 @@ function openProductModal(product) {
   }
 
   async function uploadPendingVideo({ throwOnError = false, showSuccess = true, refresh = true } = {}) {
-    if (uploadingVideo || !pendingVideo) return;
+    if (uploadingVideo || preparingVideo || !pendingVideo) return;
     if (!editing) {
       const error = new Error('احفظي المنتج أولاً، وسيُرفع الفيديو بعد الحفظ');
       if (throwOnError) throw error;
@@ -831,9 +862,7 @@ function openProductModal(product) {
     }
 
     uploadingVideo = true;
-    videoSection.querySelectorAll('input, select, button').forEach((control) => {
-      control.disabled = true;
-    });
+    renderVideoSection();
     videoProgress.hidden = false;
     videoProgressText.hidden = false;
     videoProgress.value = 0;
@@ -877,6 +906,7 @@ function openProductModal(product) {
       }
       editing = res.product;
       pendingVideo = null;
+      videoInput.value = '';
       if (showSuccess) showToast('تم رفع الفيديو بنجاح');
       if (refresh) refreshProductsBackdrop();
     } catch (err) {
@@ -890,181 +920,278 @@ function openProductModal(product) {
     }
   }
 
-  function renderImagesSection() {
-    const images = editing?.images || [];
-    const imagesContent = images.length
-      ? h(
-          'div',
-          { class: 'image-manager' },
-          images.map((img) =>
-            h(
-              'div',
-              { class: 'image-tile' },
-              h('img', { src: img.path, alt: '', loading: 'lazy' }),
-              h('button', {
-                type: 'button',
-                class: 'image-tile__remove',
-                'aria-label': 'حذف الصورة',
-                title: 'حذف الصورة',
-                html: ICONS.close,
-                onclick: async () => {
-                  try {
-                    const res = await adminApi(`/api/admin/products/${editing.id}/images/${img.id}`, { method: 'DELETE' });
-                    editing = res.product;
-                    showToast('تم حذف الصورة');
-                    renderImagesSection();
-                    refreshProductsBackdrop();
-                  } catch (err) {
-                    showToast(err?.message || 'تعذر حذف الصورة', 'error');
-                  }
-                },
-              }),
-            ),
-          ),
-        )
-      : h(
-          'p',
-          { class: 'hint' },
-          editing
-            ? 'لا توجد صور بعد. اختاري صوراً من جهازك ثم اضغطي «رفع الصور المختارة».'
-            : 'اختاري صوراً من جهازك الآن، وستُرفع تلقائياً بعد حفظ المنتج.',
-        );
-
-    const fileInput = h('input', {
-      type: 'file',
-      accept: `${ALLOWED_IMAGE_TYPES.join(',')},.jpg,.jpeg,.png,.webp,.avif,.heic,.heif`,
-      multiple: true,
-      disabled: uploadingImages,
-      'aria-label': 'اختيار صور من الجهاز',
-      onchange: async (event) => {
-        const picked = [...event.target.files];
-        if (!picked.length) return;
-        if (picked.some((f) => !ALLOWED_IMAGE_TYPES.includes(detectedFileType(f, true)))) {
-          showToast('الصور المسموحة: JPEG/JPG, PNG, WebP, AVIF أو HEIC/HEIF فقط', 'error');
-          pendingFiles = [];
-        } else if (picked.some((f) => f.size > MAX_IMAGE_BYTES)) {
-          showToast('حجم الصورة يتجاوز الحد المسموح (20 ميجابايت)', 'error');
-          pendingFiles = [];
-        } else if ((editing?.images?.length || 0) + picked.length > MAX_IMAGES_PER_PRODUCT) {
-          showToast(`الحد الأقصى ${MAX_IMAGES_PER_PRODUCT} صورة للمنتج الواحد`, 'error');
-          pendingFiles = [];
-        } else {
-          // Keep the bytes now while the browser still has read access to them.
-          pendingFiles = await Promise.all(picked.map(rememberPickedFile));
-        }
+  // Keep file inputs mounted in the modal so Android Chrome never drops live File handles.
+  const imagesGridWrap = h('div');
+  const imagesPendingWrap = h('div');
+  const imageInput = h('input', {
+    type: 'file',
+    accept: `${ALLOWED_IMAGE_TYPES.join(',')},.jpg,.jpeg,.png,.webp,.avif,.heic,.heif`,
+    multiple: true,
+    'aria-label': 'اختيار صور من الجهاز',
+    onchange: async (event) => {
+      const seq = ++imagePickSeq;
+      const picked = [...(event.target.files || [])];
+      if (!picked.length) return;
+      if (picked.some((f) => !ALLOWED_IMAGE_TYPES.includes(detectedFileType(f, true)))) {
+        showToast('الصور المسموحة: JPEG/JPG, PNG, WebP, AVIF أو HEIC/HEIF فقط', 'error');
+        pendingFiles = [];
+        imageInput.value = '';
+        renderImagesSection();
+        return;
+      }
+      if (picked.some((f) => f.size > MAX_IMAGE_BYTES)) {
+        showToast('حجم الصورة يتجاوز الحد المسموح (20 ميجابايت)', 'error');
+        pendingFiles = [];
+        imageInput.value = '';
+        renderImagesSection();
+        return;
+      }
+      if ((editing?.images?.length || 0) + picked.length > MAX_IMAGES_PER_PRODUCT) {
+        showToast(`الحد الأقصى ${MAX_IMAGES_PER_PRODUCT} صورة للمنتج الواحد`, 'error');
+        pendingFiles = [];
+        imageInput.value = '';
+        renderImagesSection();
+        return;
+      }
+      preparingImages = true;
+      pendingFiles = picked;
+      renderImagesSection();
+      const copied = await Promise.all(picked.map(rememberPickedFile));
+      if (seq !== imagePickSeq) return;
+      pendingFiles = copied;
+      preparingImages = false;
+      renderImagesSection();
+    },
+  });
+  const imageUploadBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-outline btn-sm',
+      onclick: (event) => uploadPendingImages(event.currentTarget),
+    },
+    'رفع الصور المختارة',
+  );
+  const imageClearBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-ghost btn-sm',
+      hidden: true,
+      onclick: () => {
+        imagePickSeq += 1;
+        preparingImages = false;
+        pendingFiles = [];
+        imageInput.value = '';
         renderImagesSection();
       },
-    });
+    },
+    'مسح الاختيار',
+  );
+  imagesSection.replaceChildren(
+    h('h3', {}, 'صور المنتج'),
+    imagesGridWrap,
+    imagesPendingWrap,
+    h('div', { class: 'upload-row' }, imageInput, imageUploadBtn, imageClearBtn),
+    imageProgress,
+    imageProgressText,
+    h(
+      'span',
+      { class: 'hint' },
+      'JPEG/JPG أو PNG أو WebP أو AVIF أو HEIC/HEIF، حتى 20 ميجابايت للصورة. تُرفع الصورة كما هي دون ضغط في المتصفح.',
+    ),
+  );
 
-    const uploadBtn = h(
-      'button',
-      {
-        type: 'button',
-        class: 'btn btn-outline btn-sm',
-        disabled: uploadingImages,
-        onclick: (event) => uploadPendingImages(event.currentTarget),
-      },
-      uploadingImages ? 'جارٍ الرفع…' : 'رفع الصور المختارة',
+  function renderImagesSection() {
+    const images = editing?.images || [];
+    imagesGridWrap.replaceChildren(
+      images.length
+        ? h(
+            'div',
+            { class: 'image-manager' },
+            images.map((img) =>
+              h(
+                'div',
+                { class: 'image-tile' },
+                h('img', { src: img.path, alt: '', loading: 'lazy' }),
+                h('button', {
+                  type: 'button',
+                  class: 'image-tile__remove',
+                  'aria-label': 'حذف الصورة',
+                  title: 'حذف الصورة',
+                  html: ICONS.close,
+                  onclick: async () => {
+                    try {
+                      const res = await adminApi(`/api/admin/products/${editing.id}/images/${img.id}`, { method: 'DELETE' });
+                      editing = res.product;
+                      showToast('تم حذف الصورة');
+                      renderImagesSection();
+                      refreshProductsBackdrop();
+                    } catch (err) {
+                      showToast(err?.message || 'تعذر حذف الصورة', 'error');
+                    }
+                  },
+                }),
+              ),
+            ),
+          )
+        : h(
+            'p',
+            { class: 'hint' },
+            editing
+              ? 'لا توجد صور بعد. اختاري صوراً من جهازك ثم اضغطي «رفع الصور المختارة».'
+              : 'اختاري صوراً من جهازك الآن، وستُرفع تلقائياً بعد حفظ المنتج.',
+          ),
     );
-
-    imagesSection.replaceChildren(
-      h('h3', {}, 'صور المنتج'),
-      imagesContent,
+    imagesPendingWrap.replaceChildren(
       pendingFiles.length
         ? h(
             'p',
             { class: 'hint' },
-            `تم اختيار ${pendingFiles.length} ${pendingFiles.length === 1 ? 'صورة' : 'صور'}: ${pendingFiles.map((f) => f.name).join('، ')}${
-              editing ? '' : ' — احفظي المنتج لتُرفع تلقائياً.'
-            }`,
+            preparingImages
+              ? `جارٍ تجهيز ${pendingFiles.length} ${pendingFiles.length === 1 ? 'صورة' : 'صور'}…`
+              : `تم اختيار ${pendingFiles.length} ${pendingFiles.length === 1 ? 'صورة' : 'صور'}: ${pendingFiles.map((f) => f.name).join('، ')}${
+                  editing ? '' : ' — احفظي المنتج لتُرفع تلقائياً.'
+                }`,
           )
-        : null,
-      h('div', { class: 'upload-row' }, fileInput, uploadBtn),
-      imageProgress,
-      imageProgressText,
-      h(
-        'span',
-        { class: 'hint' },
-        'JPEG/JPG أو PNG أو WebP أو AVIF أو HEIC/HEIF، حتى 20 ميجابايت للصورة. تُرفع الصورة كما هي دون ضغط في المتصفح.',
-      ),
+        : '',
     );
+    imageInput.disabled = uploadingImages;
+    imageUploadBtn.disabled = uploadingImages || preparingImages || !pendingFiles.length;
+    imageUploadBtn.textContent = uploadingImages
+      ? 'جارٍ الرفع…'
+      : preparingImages
+        ? 'جارٍ التجهيز…'
+        : 'رفع الصور المختارة';
+    imageClearBtn.hidden = !pendingFiles.length || uploadingImages;
+    imageClearBtn.disabled = uploadingImages;
   }
+
+  const videoPreviewWrap = h('div');
+  const videoPendingWrap = h('div');
+  const videoInput = h('input', {
+    type: 'file',
+    accept: 'video/mp4,video/webm,video/quicktime,.mov',
+    'aria-label': 'اختيار فيديو المنتج',
+    onchange: async (event) => {
+      const seq = ++videoPickSeq;
+      const file = event.target.files?.[0];
+      if (!file) return;
+      if (!VIDEO_TYPES.includes(detectedFileType(file, false)) && !String(file.type || '').toLowerCase().startsWith('video/')) {
+        pendingVideo = null;
+        videoInput.value = '';
+        showToast('الفيديوهات المسموحة: MP4 أو WebM أو MOV فقط', 'error');
+        renderVideoSection();
+        return;
+      }
+      if (file.size > MAX_VIDEO_BYTES) {
+        pendingVideo = null;
+        videoInput.value = '';
+        showToast('حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)', 'error');
+        renderVideoSection();
+        return;
+      }
+      preparingVideo = true;
+      pendingVideo = file;
+      renderVideoSection();
+      const copied = await rememberPickedFile(file);
+      if (seq !== videoPickSeq) return;
+      pendingVideo = copied;
+      preparingVideo = false;
+      renderVideoSection();
+    },
+  });
+  const videoUploadBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-outline btn-sm',
+      onclick: () => uploadPendingVideo(),
+    },
+    'رفع الفيديو',
+  );
+  const videoClearBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-ghost btn-sm',
+      hidden: true,
+      onclick: () => {
+        videoPickSeq += 1;
+        preparingVideo = false;
+        pendingVideo = null;
+        videoInput.value = '';
+        renderVideoSection();
+      },
+    },
+    'مسح الاختيار',
+  );
+  const videoRemoveBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn-ghost btn-sm',
+      hidden: true,
+      onclick: async () => {
+        try {
+          const res = await adminApi(`/api/admin/products/${editing.id}/video`, { method: 'DELETE' });
+          editing = res.product;
+          showToast('تم حذف الفيديو');
+          renderVideoSection();
+          refreshProductsBackdrop();
+        } catch (err) {
+          showToast(err?.message || 'تعذر حذف الفيديو', 'error');
+        }
+      },
+    },
+    'حذف الفيديو',
+  );
+  videoSection.replaceChildren(
+    h('h3', {}, 'فيديو المنتج'),
+    videoPreviewWrap,
+    videoInput,
+    videoPendingWrap,
+    h('div', { class: 'upload-row' }, videoUploadBtn, videoClearBtn, videoRemoveBtn),
+    videoProgress,
+    videoProgressText,
+  );
 
   function renderVideoSection() {
     const video = editing?.video;
-    const fileInput = h('input', {
-      type: 'file',
-      accept: 'video/mp4,video/webm,video/quicktime,.mov',
-      disabled: uploadingVideo,
-      'aria-label': 'اختيار فيديو المنتج',
-      onchange: async (event) => {
-        const file = event.target.files?.[0];
-        if (!file) return;
-        if (!VIDEO_TYPES.includes(detectedFileType(file, false)) && !String(file.type || '').toLowerCase().startsWith('video/')) {
-          pendingVideo = null;
-          showToast('الفيديوهات المسموحة: MP4 أو WebM أو MOV فقط', 'error');
-        } else if (file.size > MAX_VIDEO_BYTES) {
-          pendingVideo = null;
-          showToast('حجم الفيديو يتجاوز الحد المسموح (50 ميجابايت)', 'error');
-        } else {
-          // Keep the bytes now while the browser still has read access to them.
-          pendingVideo = await rememberPickedFile(file);
-        }
-        renderVideoSection();
-      },
-    });
-    const videoPreview = video
-      ? h('video', {
-          class: 'admin-video-preview',
-          src: video.path,
-          controls: true,
-          playsinline: true,
-          muted: video.muted,
-          preload: 'metadata',
-        })
-      : h('p', { class: 'hint' }, 'اختياري: أضيفي فيديو للمنتج بصيغة MP4 أو WebM أو MOV، حتى 50 ميجابايت.');
-    const removeButton = video
-      ? h(
-          'button',
-          {
-            type: 'button',
-            class: 'btn btn-ghost btn-sm',
-            disabled: uploadingVideo,
-            onclick: async () => {
-              try {
-                const res = await adminApi(`/api/admin/products/${editing.id}/video`, { method: 'DELETE' });
-                editing = res.product;
-                showToast('تم حذف الفيديو');
-                renderVideoSection();
-                refreshProductsBackdrop();
-              } catch (err) {
-                showToast(err?.message || 'تعذر حذف الفيديو', 'error');
-              }
-            },
-          },
-          'حذف الفيديو',
-        )
-      : null;
-    const uploadButton = h(
-      'button',
-      {
-        type: 'button',
-        class: 'btn btn-outline btn-sm',
-        disabled: uploadingVideo || !pendingVideo || !editing,
-        onclick: () => uploadPendingVideo(),
-      },
-      uploadingVideo ? 'جارٍ رفع الفيديو…' : 'رفع الفيديو',
+    videoPreviewWrap.replaceChildren(
+      video
+        ? h('video', {
+            class: 'admin-video-preview',
+            src: video.path,
+            controls: true,
+            playsinline: true,
+            muted: video.muted,
+            preload: 'metadata',
+          })
+        : h('p', { class: 'hint' }, 'اختياري: أضيفي فيديو للمنتج بصيغة MP4 أو WebM أو MOV، حتى 50 ميجابايت.'),
     );
-    videoSection.replaceChildren(
-      h('h3', {}, 'فيديو المنتج'),
-      videoPreview,
-      fileInput,
-      pendingVideo ? h('span', { class: 'hint' }, `الفيديو المحدد: ${pendingVideo.name}`) : null,
-      !editing && pendingVideo ? h('span', { class: 'hint' }, 'سيُرفع الفيديو بعد حفظ المنتج.') : null,
-      h('div', { class: 'upload-row' }, uploadButton, removeButton),
-      videoProgress,
-      videoProgressText,
+    videoPendingWrap.replaceChildren(
+      pendingVideo
+        ? h(
+            'span',
+            { class: 'hint' },
+            preparingVideo
+              ? 'جارٍ تجهيز الفيديو…'
+              : `الفيديو المحدد: ${pendingVideo.name}${editing ? '' : ' — سيُرفع بعد حفظ المنتج.'}`,
+          )
+        : '',
     );
+    videoInput.disabled = uploadingVideo;
+    videoUploadBtn.disabled = uploadingVideo || preparingVideo || !pendingVideo || !editing;
+    videoUploadBtn.textContent = uploadingVideo
+      ? 'جارٍ رفع الفيديو…'
+      : preparingVideo
+        ? 'جارٍ التجهيز…'
+        : 'رفع الفيديو';
+    videoClearBtn.hidden = !pendingVideo || uploadingVideo;
+    videoClearBtn.disabled = uploadingVideo;
+    videoRemoveBtn.hidden = !video;
+    videoRemoveBtn.disabled = uploadingVideo;
   }
 
   const errorNotice = h('div', { class: 'notice notice--danger', role: 'alert', hidden: true });
@@ -1109,6 +1236,9 @@ function openProductModal(product) {
 
   saveBtn.addEventListener('click', async () => {
     modalClearError();
+    if (preparingImages || preparingVideo) {
+      return modalError('انتظري لحظة حتى يكتمل تجهيز الملف المختار ثم أعيدي المحاولة.');
+    }
     const payload = collectPayload();
     if (!payload.name || payload.name.length < 2) return modalError('اسم المنتج قصير جداً');
     if (!Number.isFinite(payload.price) || payload.price < 0) return modalError('أدخلي سعراً صحيحاً');
@@ -1214,7 +1344,7 @@ function openProductModal(product) {
     title: product ? `تعديل: ${product.name}` : 'إضافة منتج جديد',
     content,
     size: 'lg',
-    canClose: () => !saving && !uploadingImages && !uploadingVideo,
+    canClose: () => !saving && !uploadingImages && !uploadingVideo && !preparingImages && !preparingVideo,
     footer: [
       h('button', { type: 'button', class: 'btn btn-ghost', onclick: () => modal.close() }, 'إغلاق'),
       saveBtn,
