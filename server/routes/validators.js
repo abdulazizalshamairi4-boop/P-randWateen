@@ -165,6 +165,7 @@ export const productBody = z
     isOffer: z.boolean().optional().default(false),
     isStory: z.boolean().optional(),
     isActive: z.boolean().optional().default(true),
+    cardMedia: z.enum(['image', 'video']).optional(),
     sizes: z.array(sizeSchema).min(1, 'أضيفي مقاساً واحداً على الأقل').max(120),
   })
   .refine((d) => d.salePrice == null || d.salePrice < d.price, {

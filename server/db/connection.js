@@ -305,6 +305,9 @@ async function migrate(database) {
   if (!(await hasColumn(database, 'products', 'video_muted'))) {
     await database.exec('ALTER TABLE products ADD COLUMN video_muted INTEGER NOT NULL DEFAULT 1');
   }
+  if (!(await hasColumn(database, 'products', 'card_media'))) {
+    await database.exec("ALTER TABLE products ADD COLUMN card_media TEXT NOT NULL DEFAULT 'image'");
+  }
   // Keep the old variant rows for historical order references; expose only numeric sizes without inventory fields.
   await database.exec(`
     INSERT OR IGNORE INTO product_variants (product_id, size, color, color_hex, stock, is_active)

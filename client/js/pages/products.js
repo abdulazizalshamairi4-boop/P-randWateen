@@ -33,6 +33,7 @@ const ORDINALS = ['الأول', 'الثاني', 'الثالث', 'الرابع', 
 
 const dom = {
   bar: document.getElementById('products-bar'),
+  chipsArea: document.getElementById('chips-area'),
   categoryChips: document.getElementById('category-chips'),
   offersFilter: document.getElementById('offers-filter'),
   searchForm: document.getElementById('search-form'),
@@ -139,7 +140,20 @@ function renderCategoryChips() {
       ),
     ),
   );
+  requestAnimationFrame(updateChipsHint);
 }
+
+/* Shows the fade + arrow hint only when there are hidden categories to swipe. */
+function updateChipsHint() {
+  const el = dom.categoryChips;
+  if (!el || !dom.chipsArea) return;
+  const maxScroll = el.scrollWidth - el.clientWidth;
+  const scrolled = Math.abs(el.scrollLeft);
+  dom.chipsArea.classList.toggle('can-scroll-more', maxScroll > 8 && scrolled < maxScroll - 8);
+}
+
+dom.categoryChips?.addEventListener('scroll', updateChipsHint, { passive: true });
+window.addEventListener('resize', updateChipsHint, { passive: true });
 
 function syncControls() {
   const f = state.filters;
@@ -336,6 +350,9 @@ const runSearch = debounce(() => {
 }, 320);
 
 dom.searchInput.addEventListener('input', runSearch);
+
+/* Re-check the chips hint once fonts are ready (chip widths may change). */
+if (document.fonts?.ready) document.fonts.ready.then(updateChipsHint);
 dom.searchForm.addEventListener('submit', (event) => {
   event.preventDefault();
   const q = dom.searchInput.value.trim();

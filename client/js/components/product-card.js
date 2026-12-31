@@ -41,6 +41,7 @@ export function attachTilt(card) {
 export function createProductCard(product, { currency = 'ر.ي', showFavorite = true } = {}) {
   const href = `/product.html?slug=${encodeURIComponent(product.slug)}`;
   const images = product.images || [];
+  const video = product.video?.path ? product.video : null;
   const front = images[0] || '/favicon.svg';
   const back = images[1] || front;
   const hasSale = product.salePrice != null;
@@ -49,30 +50,54 @@ export function createProductCard(product, { currency = 'ر.ي', showFavorite = 
   const salePercent =
     showSaleTag && product.price > 0 ? Math.round((1 - product.salePrice / product.price) * 100) : 0;
 
+  let mediaNode;
+  const preferVideo = Boolean(video) && (product.cardMedia === 'video' || !images.length);
+  if (preferVideo) {
+    // Video-only products show their video; when both exist the admin choice decides.
+    const videoEl = h('video', {
+      class: 'img-front card-video',
+      src: video.path,
+      autoplay: true,
+      muted: true,
+      loop: true,
+      playsinline: true,
+      preload: 'metadata',
+      'aria-hidden': 'true',
+    });
+    videoEl.muted = true;
+    videoEl.defaultMuted = true;
+    videoEl.playsInline = true;
+    mediaNode = videoEl;
+  } else {
+    mediaNode = [
+      h('img', {
+        class: 'img-front',
+        src: front,
+        alt: `عباية ${product.name}`,
+        loading: 'lazy',
+        decoding: 'async',
+        width: '600',
+        height: '800',
+      }),
+      images[1]
+        ? h('img', {
+            class: 'img-back',
+            src: back,
+            alt: '',
+            'aria-hidden': 'true',
+            loading: 'lazy',
+            decoding: 'async',
+            width: '600',
+            height: '800',
+          })
+        : null,
+    ];
+  }
+
   const media = h(
     'a',
     { class: 'product-media', href, 'aria-label': product.name, tabindex: '-1' },
-    h('img', {
-      class: 'img-front',
-      src: front,
-      alt: `عباية ${product.name}`,
-      loading: 'lazy',
-      decoding: 'async',
-      width: '600',
-      height: '800',
-    }),
-    images[1]
-      ? h('img', {
-          class: 'img-back',
-          src: back,
-          alt: '',
-          'aria-hidden': 'true',
-          loading: 'lazy',
-          decoding: 'async',
-          width: '600',
-          height: '800',
-        })
-      : null,
+    mediaNode,
     h('span', { class: 'card-cta', 'aria-hidden': 'true' }, 'اضغطي لرؤية التفاصيل'),
   );
 
@@ -146,6 +171,24 @@ export function createProductCard(product, { currency = 'ر.ي', showFavorite = 
   );
 
   attachTilt(card);
+
+  // On touch screens the CTA must appear as soon as the card is pressed.
+  let pressTimer = null;
+  card.addEventListener(
+    'touchstart',
+    () => {
+      clearTimeout(pressTimer);
+      card.classList.add('is-pressed');
+    },
+    { passive: true },
+  );
+  const releasePress = () => {
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => card.classList.remove('is-pressed'), 450);
+  };
+  card.addEventListener('touchend', releasePress, { passive: true });
+  card.addEventListener('touchcancel', releasePress, { passive: true });
+
   return card;
 }
 

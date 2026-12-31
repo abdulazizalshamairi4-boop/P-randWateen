@@ -35,20 +35,6 @@
       <div class="products-bar" id="products-bar">
         <div class="container">
           <div class="products-bar__row">
-            <div class="products-bar__categories">
-              <div class="chips-scroll" id="category-chips" role="group" aria-label="التصنيفات">
-                <button type="button" class="chip">الكل</button>
-              </div>
-              <button
-                type="button"
-                class="btn btn-primary offers-filter"
-                id="offers-filter"
-                aria-pressed="false"
-              >
-                عروض وتخفيضات
-              </button>
-            </div>
-
             <div class="products-bar__tools">
               <form class="search-box" id="search-form" role="search">
                 <label class="sr-only" for="search-input">ابحثي عن عباية</label>
@@ -75,6 +61,27 @@
                 <option value="price_asc">السعر: من الأقل للأعلى</option>
                 <option value="price_desc">السعر: من الأعلى للأقل</option>
               </select>
+            </div>
+
+            <div class="products-bar__categories">
+              <div class="chips-area" id="chips-area">
+                <div class="chips-scroll" id="category-chips" role="group" aria-label="التصنيفات">
+                  <button type="button" class="chip">الكل</button>
+                </div>
+                <span class="chips-hint" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m15 18-6-6 6-6" />
+                  </svg>
+                </span>
+              </div>
+              <button
+                type="button"
+                class="btn btn-primary offers-filter"
+                id="offers-filter"
+                aria-pressed="false"
+              >
+                عروض وتخفيضات
+              </button>
             </div>
           </div>
         </div>

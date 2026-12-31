@@ -74,6 +74,7 @@ function mapPublicProduct({ row, variants, images, review }) {
     isFeatured: row.is_featured === 1,
     isOffer: row.is_offer === 1,
     video: row.video_path ? { path: row.video_path, muted: row.video_muted === 1 } : null,
+    cardMedia: row.card_media === 'video' ? 'video' : 'image',
     badge: computeBadge(row),
     category: { id: row.category_id, name: row.category_name, slug: row.category_slug },
     collectionId: row.collection_id,
@@ -271,8 +272,8 @@ export async function createProduct(data, variants) {
     const info = await db
       .prepare(
         `INSERT INTO products
-          (category_id, collection_id, name, slug, description, fabric, care, price, sale_price, is_featured, is_offer, is_story, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (category_id, collection_id, name, slug, description, fabric, care, price, sale_price, is_featured, is_offer, is_story, is_active, card_media)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         data.categoryId,
@@ -288,6 +289,7 @@ export async function createProduct(data, variants) {
         data.isOffer ? 1 : 0,
         isStory ? 1 : 0,
         data.isActive === false ? 0 : 1,
+        data.cardMedia === 'video' ? 'video' : 'image',
       );
     const id = Number(info.lastInsertRowid);
     await insertSizes(db, id, variants);
@@ -299,18 +301,24 @@ export async function createProduct(data, variants) {
 export async function updateProduct(id, data, variants) {
   const db = getDb();
   const tx = db.transaction(async () => {
-    const existingStory = await db.prepare('SELECT is_story FROM products WHERE id = ?').get(id);
+    const existingRow = await db.prepare('SELECT is_story, card_media FROM products WHERE id = ?').get(id);
     const isStory =
       data.isActive === false
         ? false
         : data.isStory === undefined
-          ? existingStory.is_story === 1
+          ? existingRow.is_story === 1
           : data.isStory;
+    const cardMedia =
+      data.cardMedia === 'video' || data.cardMedia === 'image'
+        ? data.cardMedia
+        : existingRow.card_media === 'video'
+          ? 'video'
+          : 'image';
     if (isStory) await db.prepare('UPDATE products SET is_story = 0 WHERE is_story = 1 AND id != ?').run(id);
     await db
       .prepare(
         `UPDATE products SET category_id = ?, collection_id = ?, name = ?, slug = ?,
-           description = ?, fabric = ?, care = ?, price = ?, sale_price = ?, is_featured = ?, is_offer = ?, is_story = ?, is_active = ?
+           description = ?, fabric = ?, care = ?, price = ?, sale_price = ?, is_featured = ?, is_offer = ?, is_story = ?, is_active = ?, card_media = ?
          WHERE id = ?`,
       )
       .run(
@@ -327,6 +335,7 @@ export async function updateProduct(id, data, variants) {
         data.isOffer ? 1 : 0,
         isStory ? 1 : 0,
         data.isActive === false ? 0 : 1,
+        cardMedia,
         id,
       );
 

@@ -23,6 +23,13 @@
   gap: 0.5rem;
   min-width: 0;
 }
+.chips-area {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .chips-scroll {
   display: flex;
   align-items: center;
@@ -34,12 +41,52 @@
   flex: 1 1 auto;
   min-width: 0;
   white-space: nowrap;
+  -webkit-overflow-scrolling: touch;
 }
 .chips-scroll::-webkit-scrollbar {
   display: none;
 }
 .chips-scroll .chip {
   flex-shrink: 0;
+}
+/* Hint that more categories are hidden on the left (RTL end) and can be swiped. */
+.chips-hint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-inline-start: 2px;
+  color: var(--primary);
+  background: linear-gradient(to right, var(--header-bg) 0%, var(--header-bg) 32%, transparent 100%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms var(--ease);
+}
+.chips-area.can-scroll-more .chips-hint {
+  opacity: 1;
+}
+.chips-hint svg {
+  width: 16px;
+  height: 16px;
+  animation: chips-nudge 1.5s ease-in-out infinite;
+}
+@keyframes chips-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chips-hint svg {
+    animation: none;
+  }
 }
 .offers-filter {
   flex: 0 0 auto;
@@ -202,6 +249,9 @@
   }
   .chips-scroll {
     gap: 0.4rem;
+  }
+  .chips-hint {
+    width: 40px;
   }
   .products-bar__tools {
     gap: 0.45rem;

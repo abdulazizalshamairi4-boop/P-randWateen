@@ -632,6 +632,10 @@ function openProductModal(product) {
   const offerCheck = h('input', { type: 'checkbox', ...(product?.isOffer ? { checked: true } : {}) });
   const storyCheck = h('input', { type: 'checkbox', ...(product?.isStory ? { checked: true } : {}) });
   const activeCheck = h('input', { type: 'checkbox', ...(product?.isActive === false ? {} : { checked: true }) });
+  const cardMediaSelect = select({}, [
+    { value: 'image', label: 'الصورة', selected: (product?.cardMedia || 'image') === 'image' },
+    { value: 'video', label: 'الفيديو', selected: product?.cardMedia === 'video' },
+  ]);
 
   const variantsBox = h('div', { class: 'variants-editor' });
   let variantRows = [];
@@ -1065,6 +1069,7 @@ function openProductModal(product) {
       isOffer: offerCheck.checked,
       isStory: storyCheck.checked,
       isActive: activeCheck.checked,
+      cardMedia: cardMediaSelect.value,
       sizes: variantRows.map((r) => r.sizeIn.value.trim()).filter(Boolean),
     };
     return payload;
@@ -1163,6 +1168,14 @@ function openProductModal(product) {
     variantsSection,
     imagesSectionWrap,
     videoSection,
+    h(
+      'div',
+      { class: 'section-block' },
+      h('h3', {}, 'وسائط بطاقة المنتج'),
+      field('ما تظهره البطاقة', cardMediaSelect, {
+        hint: 'عند وجود صور وفيديو معًا في المنتج تظهر البطاقة الوسائط المختارة هنا. إذا لم توجد صور يظهر الفيديو تلقائيًا، وإذا لم يوجد فيديو تظهر الصورة.',
+      }),
+    ),
   );
 
   const modal = openModal({

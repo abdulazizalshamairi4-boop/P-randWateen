@@ -56,6 +56,7 @@ CREATE TABLE products (
   is_active     INTEGER NOT NULL DEFAULT 1,
   video_path    TEXT,
   video_muted   INTEGER NOT NULL DEFAULT 1,
+  card_media    TEXT NOT NULL DEFAULT 'image' CHECK (card_media IN ('image', 'video')),
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
