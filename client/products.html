@@ -36,7 +36,9 @@
         <div class="container">
           <div class="products-bar__row">
             <div class="products-bar__categories">
-              <div class="chips-scroll" id="category-chips" role="group" aria-label="التصنيفات"></div>
+              <div class="chips-scroll" id="category-chips" role="group" aria-label="التصنيفات">
+                <button type="button" class="chip">الكل</button>
+              </div>
               <button
                 type="button"
                 class="btn btn-primary offers-filter"
@@ -80,8 +82,34 @@
 
       <section class="section products-section" aria-label="قائمة العبايات">
         <div class="container">
-          <p class="products-count" id="result-count" aria-live="polite"></p>
-          <div id="chapters" aria-live="polite"></div>
+          <p class="products-count" id="result-count" aria-live="polite">جارٍ تحميل المجموعة…</p>
+          <div id="chapters" aria-live="polite">
+            <div class="chapter-skeleton" aria-hidden="true">
+              <div class="skeleton sk-cover"></div>
+              <div class="skeleton-grid">
+                <div class="skeleton-card">
+                  <div class="skeleton sk-media"></div>
+                  <div class="skeleton sk-line"></div>
+                  <div class="skeleton sk-line short"></div>
+                </div>
+                <div class="skeleton-card">
+                  <div class="skeleton sk-media"></div>
+                  <div class="skeleton sk-line"></div>
+                  <div class="skeleton sk-line short"></div>
+                </div>
+                <div class="skeleton-card">
+                  <div class="skeleton sk-media"></div>
+                  <div class="skeleton sk-line"></div>
+                  <div class="skeleton sk-line short"></div>
+                </div>
+                <div class="skeleton-card">
+                  <div class="skeleton sk-media"></div>
+                  <div class="skeleton sk-line"></div>
+                  <div class="skeleton sk-line short"></div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </main>

@@ -240,9 +240,20 @@
 .opt-btn--color[aria-checked='true'] .dot {
   box-shadow: 0 0 0 1.5px var(--primary), 0 0 0 2.5px var(--on-primary);
 }
+.option-hint {
+  font-size: 0.86rem;
+  color: var(--muted);
+  line-height: 1.7;
+}
 .option-error {
   font-size: 0.85rem;
   color: var(--danger);
+}
+.order-note {
+  font-size: 0.86rem;
+  color: var(--muted);
+  line-height: 1.7;
+  margin-block-start: -0.2rem;
 }
 
 .product-actions {

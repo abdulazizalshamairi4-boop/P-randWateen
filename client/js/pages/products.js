@@ -32,6 +32,45 @@ const state = {
   requestId: 0,
 };
 
+// Kept for the browser tab only, so the chips paint at once on the next visit.
+const META_CACHE_KEY = 'wateen:meta:v1';
+
+let metaReady = Promise.resolve();
+
+function readMetaCache() {
+  try {
+    const raw = sessionStorage.getItem(META_CACHE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.categories) || !Array.isArray(data.collections)) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function writeMetaCache() {
+  try {
+    sessionStorage.setItem(
+      META_CACHE_KEY,
+      JSON.stringify({
+        categories: state.categories,
+        collections: state.collections,
+        currency: state.currency,
+      }),
+    );
+  } catch {
+    /* storage is full or blocked; loading still works without the cache */
+  }
+}
+
+function applyMeta(data) {
+  if (!data) return;
+  if (Array.isArray(data.categories)) state.categories = data.categories;
+  if (Array.isArray(data.collections)) state.collections = data.collections;
+  if (data.currency) state.currency = data.currency;
+}
+
 function readFilters() {
   const params = new URLSearchParams(window.location.search);
   const sort = params.get('sort');
@@ -96,6 +135,8 @@ function syncControls() {
 
 function renderSkeletons() {
   dom.resultCount.textContent = 'جارٍ تحميل المجموعة…';
+  // products.html already ships the same skeleton, so keep it instead of redrawing it.
+  if (dom.chapters.firstElementChild?.classList.contains('chapter-skeleton')) return;
   dom.chapters.replaceChildren(
     h(
       'div',
@@ -239,7 +280,11 @@ async function loadProducts() {
   renderSkeletons();
   try {
     const { category, q, sort } = state.filters;
-    const products = await fetchAllProducts({ category, q, sort, offers: state.filters.offers });
+    // Products and meta load side by side; rendering waits for both so chapters group right.
+    const [products] = await Promise.all([
+      fetchAllProducts({ category, q, sort, offers: state.filters.offers }),
+      metaReady,
+    ]);
     if (requestId !== state.requestId) return;
     renderProducts(products);
   } catch (err) {
@@ -257,6 +302,7 @@ async function loadMeta() {
   if (categoriesRes.status === 'fulfilled') state.categories = categoriesRes.value.items || [];
   if (collectionsRes.status === 'fulfilled') state.collections = collectionsRes.value.items || [];
   if (settingsRes.status === 'fulfilled') state.currency = settingsRes.value.currency || state.currency;
+  if ([categoriesRes, collectionsRes, settingsRes].some((res) => res.status === 'fulfilled')) writeMetaCache();
   syncControls();
 }
 
@@ -319,8 +365,10 @@ document.head.appendChild(style);
 /* ---------- Boot ---------- */
 
 async function boot() {
+  applyMeta(readMetaCache());
   syncControls();
-  await loadMeta();
+  // The chapter skeleton is already in the HTML and stays up until the products arrive.
+  metaReady = loadMeta();
   await loadProducts();
 }
 

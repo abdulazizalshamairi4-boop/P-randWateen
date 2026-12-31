@@ -14,6 +14,27 @@ export const MAX_DIRECT_VIDEO_BYTES = 50 * 1024 * 1024;
 export const RAPIDFILE_CDN_RE =
   /^https:\/\/cdn\.rapidfile\.cc\/([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9._-]{1,120})$/;
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Runs a storage call again on network errors, timeouts, 429 and 5xx. */
+async function retryStorage(fn, attempts = 3) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (attempt > 0) await sleep(500 * attempt);
+    try {
+      const res = await fn();
+      if (res.status === 429 || res.status >= 500) {
+        lastError = new Error(`Storage answered ${res.status}`);
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
+}
+
 const IMAGE_TYPES = new Map([
   ['image/jpeg', 'jpg'],
   ['image/jpg', 'jpg'],
@@ -108,7 +129,7 @@ export async function createDirectUpload({ kind, name, size, type }) {
   const safeName = `${kind === 'image' ? 'image' : 'video'}-${crypto.randomBytes(8).toString('hex')}.${resolved.ext}`;
   let res;
   try {
-    res = await fetch(`${env.rapidfileApiUrl}/uploads`, {
+    res = await retryStorage(() => fetch(`${env.rapidfileApiUrl}/uploads`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${env.rapidfileKey}`,
@@ -123,7 +144,7 @@ export async function createDirectUpload({ kind, name, size, type }) {
         metadata: { app: 'wateen', kind },
       }),
       signal: AbortSignal.timeout(20_000),
-    });
+    }));
   } catch (err) {
     logger.warn({ err }, 'rapidfile create upload failed');
     throw new AppError(502, 'UPLOAD_STORAGE_ERROR', 'تعذر تجهيز رفع الملف. حاولي مرة أخرى.');
@@ -155,11 +176,11 @@ export async function createDirectUpload({ kind, name, size, type }) {
 
 async function sendBufferToUpload(upload, buffer) {
   if (upload.method === 'PUT') {
-    const res = await fetch(upload.url, {
+    const res = await retryStorage(() => fetch(upload.url, {
       method: 'PUT',
       body: buffer,
       signal: AbortSignal.timeout(90_000),
-    });
+    }));
     if (!res.ok) throw new Error(`Rapidfile PUT failed (${res.status})`);
     return;
   }
@@ -169,20 +190,20 @@ async function sendBufferToUpload(upload, buffer) {
     for (let i = 0; i < partCount; i += 1) {
       const part = buffer.subarray(i * partSize, Math.min(buffer.length, (i + 1) * partSize));
       // eslint-disable-next-line no-await-in-loop
-      const res = await fetch(partUrl.replace('{n}', String(i + 1)), {
+      const res = await retryStorage(() => fetch(partUrl.replace('{n}', String(i + 1)), {
         method: 'PUT',
         body: part,
         signal: AbortSignal.timeout(90_000),
-      });
+      }));
       if (!res.ok) throw new Error(`Rapidfile part ${i + 1} failed (${res.status})`);
       parts.push({ partNumber: i + 1, etag: res.headers.get('etag') || '' });
     }
-    const res = await fetch(completeUrl, {
+    const res = await retryStorage(() => fetch(completeUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ parts }),
       signal: AbortSignal.timeout(30_000),
-    });
+    }));
     if (!res.ok) throw new Error(`Rapidfile complete failed (${res.status})`);
     return;
   }
@@ -223,13 +244,27 @@ export async function verifyRemoteUpload(rawUrl, kind) {
   }
   const id = match[1];
   let res;
-  try {
-    res = await fetch(`${env.rapidfileApiUrl}/files/${encodeURIComponent(id)}`, {
-      headers: { Authorization: `Bearer ${env.rapidfileKey}`, Accept: 'application/json' },
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (err) {
-    logger.warn({ err, id }, 'rapidfile verify failed');
+  let lastError = null;
+  // A fresh upload can need a moment before the storage API lists it, so retry 404 and
+  // temporary failures a few times before giving up.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (attempt > 0) await sleep(400 * attempt);
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      res = await fetch(`${env.rapidfileApiUrl}/files/${encodeURIComponent(id)}`, {
+        headers: { Authorization: `Bearer ${env.rapidfileKey}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (err) {
+      lastError = err;
+      res = null;
+      continue;
+    }
+    if (res.status === 404 || res.status === 429 || res.status >= 500) continue;
+    break;
+  }
+  if (!res) {
+    logger.warn({ err: lastError, id }, 'rapidfile verify failed');
     throw new AppError(502, 'UPLOAD_VERIFY_FAILED', 'تعذر التحقق من الملف المرفوع. حاولي مرة أخرى.');
   }
   if (res.status === 404) throw new AppError(400, 'INVALID_UPLOAD_URL', 'الملف المرفوع غير موجود');

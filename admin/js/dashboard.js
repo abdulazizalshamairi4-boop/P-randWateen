@@ -1,5 +1,5 @@
 import { adminApi, adminUpload } from './api.js?v=3';
-import { uploadFile, UploadError } from './rapidfile-sdk.js?v=3';
+import { uploadFile, UploadError } from './rapidfile-sdk.js?v=4';
 import { initAdminTheme } from './theme.js?v=3';
 import {
   h,
@@ -514,41 +514,64 @@ function mediaMime(file, kind) {
   return VIDEO_TYPES.includes(mime) ? mime : '';
 }
 
+/** Runs an upload step once more after a temporary failure. */
+async function withOneRetry(fn, shouldRetry) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!shouldRetry(err)) throw err;
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    return fn();
+  }
+}
+
+/** True for errors that may pass when the same request is sent again. */
+function isTemporaryError(err) {
+  const status = err?.status;
+  return status === 0 || status === 429 || status === 502 || status === 503 || status === 504;
+}
+
 /**
  * Uploads one file straight to Rapidfile when configured, with real progress.
  * Returns { storage: 'rapidfile', url } or { storage: 'local', limits } when the caller must use the server upload.
  */
 async function uploadMediaDirect(file, kind, mime, onProgress) {
-  const sign = await adminApi('/api/admin/uploads/sign', {
-    method: 'POST',
-    body: {
-      kind,
-      name: file.name || (kind === 'image' ? 'image' : 'video'),
-      size: file.size,
-      type: mime || '',
-    },
-  });
+  const signRequest = {
+    kind,
+    name: file.name || (kind === 'image' ? 'image' : 'video'),
+    size: file.size,
+    type: mime || '',
+  };
+  const sign = await withOneRetry(
+    () => adminApi('/api/admin/uploads/sign', { method: 'POST', body: signRequest }),
+    isTemporaryError,
+  );
   if (sign?.storage !== 'rapidfile') {
     return { storage: 'local', limits: sign?.limits || null };
   }
   try {
     const uploaded = await uploadFile(file, {
-      getUpload: async () => sign,
+      // A function, not a fixed object: the SDK asks for a fresh signature on every retry.
+      getUpload: async () => adminApi('/api/admin/uploads/sign', { method: 'POST', body: signRequest }),
       onProgress: ({ percent }) => onProgress(Math.min(100, Math.round(percent))),
-      retries: 1,
+      retries: 2,
     });
     if (!uploaded?.url) throw new Error('تعذر تجهيز رابط الملف بعد الرفع');
     return { storage: 'rapidfile', url: uploaded.url };
   } catch (err) {
     if (err?.name === 'AbortError') throw new Error('تم إلغاء الرفع');
-    if (err instanceof UploadError && err.status !== 413) {
-      // Some mobile networks block the storage host. Send the file through our server instead.
+    if (!(err instanceof UploadError && err.status === 413)) {
+      // Some mobile networks block the storage host, or the direct upload keeps dropping.
+      // Send the file through our server instead.
       try {
         const form = new FormData();
         form.append('kind', kind);
         form.append('file', file, file.name || (kind === 'image' ? 'image' : 'video'));
-        const proxied = await adminUpload('/api/admin/uploads/forward', form, (percent) =>
-          onProgress(Math.min(100, Math.round(percent))),
+        const proxied = await withOneRetry(
+          () => adminUpload('/api/admin/uploads/forward', form, (percent) =>
+            onProgress(Math.min(100, Math.round(percent))),
+          ),
+          (proxyErr) => proxyErr?.status === 0 && navigator.onLine,
         );
         if (proxied?.url) return { storage: 'rapidfile', url: proxied.url };
       } catch (proxyErr) {
@@ -722,10 +745,13 @@ function openProductModal(product) {
         if (direct.storage === 'rapidfile') {
           imageProgress.value = 100;
           imageProgressText.textContent = `جارٍ حفظ الصورة ${index + 1} من ${files.length}…`;
-          res = await adminApi(`/api/admin/products/${editing.id}/images`, {
-            method: 'POST',
-            body: { url: direct.url },
-          });
+          res = await withOneRetry(
+            () => adminApi(`/api/admin/products/${editing.id}/images`, {
+              method: 'POST',
+              body: { url: direct.url },
+            }),
+            isTemporaryError,
+          );
         } else {
           if (compressed.size > (direct.limits?.image || MAX_LOCAL_IMAGE_BYTES)) {
             throw new Error('حجم الصورة يتجاوز الحد المسموح (5 ميجابايت)');
@@ -789,10 +815,13 @@ function openProductModal(product) {
       if (direct.storage === 'rapidfile') {
         videoProgress.value = 100;
         videoProgressText.textContent = 'جارٍ حفظ الفيديو…';
-        res = await adminApi(`/api/admin/products/${editing.id}/video`, {
-          method: 'POST',
-          body: { url: direct.url, muted: false },
-        });
+        res = await withOneRetry(
+          () => adminApi(`/api/admin/products/${editing.id}/video`, {
+            method: 'POST',
+            body: { url: direct.url, muted: false },
+          }),
+          isTemporaryError,
+        );
       } else {
         if (file.size > (direct.limits?.video || MAX_LOCAL_VIDEO_BYTES)) {
           throw new Error('حجم الفيديو يتجاوز الحد المسموح على هذا الخادم (10 ميجابايت)');

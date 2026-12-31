@@ -21,6 +21,92 @@ const TAB_LINKS = [
   { key: 'account', label: 'حسابي', href: '/account.html', icon: 'user' },
 ];
 
+/* ---------- Instant page skeleton shown the moment a tab is pressed ---------- */
+
+let navSkeleton = null;
+
+function skeletonCard() {
+  return h(
+    'div',
+    { class: 'skeleton-card' },
+    h('div', { class: 'skeleton sk-media' }),
+    h('div', { class: 'skeleton sk-line' }),
+    h('div', { class: 'skeleton sk-line short' }),
+  );
+}
+
+function skeletonGrid() {
+  return h('div', { class: 'nav-skeleton__grid' }, Array.from({ length: 4 }, () => skeletonCard()));
+}
+
+function skeletonKindFor(pathname) {
+  if (pathname === '/products.html') return 'chapter';
+  if (pathname === '/' || pathname === '/index.html') return 'home';
+  if (pathname === '/favorites.html') return 'grid';
+  return 'panel';
+}
+
+function makeNavSkeleton(kind) {
+  if (kind === 'panel') {
+    return h(
+      'div',
+      { class: 'nav-skeleton__panels' },
+      h('div', { class: 'skeleton nav-skeleton__panel' }),
+      h('div', { class: 'skeleton nav-skeleton__panel' }),
+    );
+  }
+  if (kind === 'chapter') {
+    return [h('div', { class: 'skeleton nav-skeleton__cover' }), skeletonGrid()];
+  }
+  if (kind === 'home') {
+    return [h('div', { class: 'skeleton nav-skeleton__hero' }), skeletonGrid()];
+  }
+  return [h('div', { class: 'skeleton nav-skeleton__line' }), skeletonGrid()];
+}
+
+function showNavSkeleton(kind) {
+  if (!navSkeleton) {
+    navSkeleton = h('div', { class: 'nav-skeleton', id: 'nav-skeleton', 'aria-hidden': 'true' });
+    document.body.appendChild(navSkeleton);
+  }
+  const content = makeNavSkeleton(kind);
+  navSkeleton.replaceChildren(...(Array.isArray(content) ? content : [content]));
+  navSkeleton.classList.add('is-visible');
+}
+
+function hideNavSkeleton() {
+  navSkeleton?.classList.remove('is-visible');
+}
+
+function setActiveLink(link) {
+  const group = link.classList.contains('tab-item') ? '.tab-item' : '.main-nav a.nav-link';
+  document.querySelectorAll(`${group}[aria-current='page']`).forEach((el) => el.removeAttribute('aria-current'));
+  link.setAttribute('aria-current', 'page');
+}
+
+function handleInstantNav(event) {
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest?.('a.tab-item, .main-nav a.nav-link');
+  if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
+  const href = link.getAttribute('href');
+  if (!href || href.startsWith('#')) return;
+  const url = new URL(link.href, window.location.href);
+  if (url.origin !== window.location.origin) return;
+  if (url.pathname === window.location.pathname && url.search === window.location.search) return;
+  event.preventDefault();
+  // A second press while the skeleton is up must not restart a navigation in progress.
+  if (navSkeleton?.classList.contains('is-visible')) return;
+  setActiveLink(link);
+  showNavSkeleton(skeletonKindFor(url.pathname));
+  // Let the browser paint the skeleton and the active tab first, then go to the page.
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      window.location.href = url.href;
+    });
+  });
+}
+
 function logoImages() {
   // Two logo files live in client/public: one for the light theme and one for the dark theme.
   // If a file is missing, the text wordmark is shown instead.
@@ -398,6 +484,12 @@ export function mountLayout(page) {
   if (headerSlot) headerSlot.replaceWith(buildHeader(page, ctx));
   if (footerSlot) footerSlot.replaceWith(buildFooter());
   if (!document.getElementById('tab-bar')) document.body.appendChild(buildTabBar(page, ctx));
+
+  document.addEventListener('click', handleInstantNav);
+  window.addEventListener('pageshow', (event) => {
+    // Coming back with the back button can restore the page from memory with the skeleton still up.
+    if (event.persisted) hideNavSkeleton();
+  });
 
   initThemeToggles();
   updateBadges();

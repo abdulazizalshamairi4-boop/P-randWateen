@@ -330,11 +330,13 @@ function renderProduct({ product, related, currency, reviews, user }) {
           'div',
           { class: 'option-group' },
           h('span', { class: 'option-label' }, 'المقاس:', chosenSize),
+          h('p', { class: 'option-hint' }, 'اختاري مقاسكِ المناسب من الخيارات أدناه.'),
           sizeRow,
           sizeError,
         )
       : null,
     actions,
+    h('p', { class: 'order-note' }, 'أضيفي العباية إلى السلة، ثم أكملي الطلب عبر واتساب.'),
     secondary,
     h(
       'ul',

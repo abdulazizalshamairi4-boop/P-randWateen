@@ -30,11 +30,13 @@ export class UploadError extends Error {
 }
 
 /** PUT or POST a body with XHR (for upload progress). Resolves with { json, etag }. */
-function send(method, url, body, { signal, onProgress, json } = {}) {
+function send(method, url, body, { signal, onProgress, json, timeout = 300000 } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(abortError());
     const xhr = new XMLHttpRequest();
     xhr.open(method, url);
+    // A stalled request on a weak mobile link must fail so the retry can start.
+    xhr.timeout = timeout;
     if (json) xhr.setRequestHeader('Content-Type', 'application/json');
     const onAbort = () => xhr.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -47,6 +49,7 @@ function send(method, url, body, { signal, onProgress, json } = {}) {
       else reject(new UploadError(data.message || `Upload failed (${xhr.status})`, xhr.status, data.error));
     };
     xhr.onerror = () => { signal?.removeEventListener('abort', onAbort); reject(new UploadError('Network error', 0, 'network_error')); };
+    xhr.ontimeout = () => { signal?.removeEventListener('abort', onAbort); reject(new UploadError('Upload timed out', 0, 'timeout')); };
     xhr.onabort = () => reject(abortError());
     xhr.send(json ? JSON.stringify(json) : body);
   });
@@ -66,10 +69,16 @@ async function withRetry(fn, retries, signal) {
 async function requestUpload(file, getUpload) {
   if (typeof getUpload === 'function') return getUpload(file);
   if (typeof getUpload !== 'string') throw new UploadError('uploadFile needs a getUpload option', 0, 'missing_get_upload');
-  const res = await fetch(getUpload, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-    body: JSON.stringify({ name: file.name, size: file.size, type: file.type || 'application/octet-stream' }),
-  });
+  let res;
+  try {
+    res = await fetch(getUpload, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ name: file.name, size: file.size, type: file.type || 'application/octet-stream' }),
+    });
+  } catch {
+    // Same shape as a dropped storage request, so withRetry can try again.
+    throw new UploadError('Network error', 0, 'network_error');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new UploadError(data.message || `Could not create the upload (${res.status})`, res.status, data.error);
   return data;
@@ -85,7 +94,7 @@ async function requestUpload(file, getUpload) {
 export async function uploadFile(file, opts = {}) {
   const { getUpload, onProgress, signal, concurrency = 4, retries = 3 } = opts;
   if (signal?.aborted) throw abortError();
-  const created = await requestUpload(file, getUpload);
+  const created = await withRetry(() => requestUpload(file, getUpload), retries, signal);
   const upload = created && created.upload;
   if (!upload) throw new UploadError(created?.message || 'getUpload did not return { file, upload }', 0, created?.error || 'bad_upload_response');
   const total = file.size;
@@ -93,9 +102,20 @@ export async function uploadFile(file, opts = {}) {
   report(0);
 
   if (upload.method === 'PUT') {
-    const { json } = await withRetry(() => send('PUT', upload.url, file, { signal, onProgress: report }), retries, signal);
+    let current = created;
+    const { json } = await withRetry(async () => {
+      // A signed URL can expire or be used once. Each retry gets a fresh signature.
+      if (current !== created) {
+        const fresh = await requestUpload(file, getUpload);
+        if (!fresh?.upload?.url || fresh.upload.method !== 'PUT') {
+          throw new UploadError(fresh?.message || 'getUpload did not return a PUT upload', 0, fresh?.error || 'bad_upload_response');
+        }
+        current = fresh;
+      }
+      return send('PUT', current.upload.url, file, { signal, onProgress: report });
+    }, retries, signal);
     report(total);
-    return json.file || created.file;
+    return json.file || current.file || created.file;
   }
   if (upload.method !== 'MULTIPART') throw new UploadError(`Unknown upload method ${upload.method}`, 0, 'bad_upload_response');
 
