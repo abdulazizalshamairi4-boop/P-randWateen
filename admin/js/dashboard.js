@@ -606,6 +606,7 @@ async function uploadMediaDirect(file, kind, mime, onProgress) {
         return adminApi('/api/admin/uploads/sign', { method: 'POST', body: signRequest });
       },
       onProgress: ({ percent }) => onProgress(Math.min(100, Math.round(percent))),
+      concurrency: kind === 'video' ? 1 : 2,
       retries: 2,
     });
     if (!uploaded?.url) throw new Error('تعذر تجهيز رابط الملف بعد الرفع');
@@ -1077,7 +1078,7 @@ function openProductModal(product) {
       const seq = ++videoPickSeq;
       const file = event.target.files?.[0];
       if (!file) return;
-      if (!VIDEO_TYPES.includes(detectedFileType(file, false)) && !String(file.type || '').toLowerCase().startsWith('video/')) {
+      if (!VIDEO_TYPES.includes(detectedFileType(file, false))) {
         pendingVideo = null;
         videoInput.value = '';
         showToast('الفيديوهات المسموحة: MP4 أو WebM أو MOV فقط', 'error');
@@ -1091,13 +1092,19 @@ function openProductModal(product) {
         renderVideoSection();
         return;
       }
-      preparingVideo = true;
-      pendingVideo = file;
-      renderVideoSection();
-      const copied = await rememberPickedFile(file);
-      if (seq !== videoPickSeq) return;
-      pendingVideo = copied;
-      preparingVideo = false;
+      // Keep the live <input> handle for larger videos so mobile RAM is not doubled.
+      if (file.size <= 5 * 1024 * 1024) {
+        preparingVideo = true;
+        pendingVideo = file;
+        renderVideoSection();
+        const copied = await rememberPickedFile(file);
+        if (seq !== videoPickSeq) return;
+        pendingVideo = copied;
+        preparingVideo = false;
+      } else {
+        pendingVideo = file;
+        preparingVideo = false;
+      }
       renderVideoSection();
     },
   });

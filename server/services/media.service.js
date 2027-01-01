@@ -164,7 +164,10 @@ export async function createDirectUpload({ kind, name, size, type }) {
   }
 
   const data = await res.json().catch(() => null);
-  if (!data?.upload?.url || !data?.file?.id) {
+  const upload = data?.upload;
+  const hasPut = Boolean(upload?.url);
+  const hasMultipart = upload?.method === 'MULTIPART' && Boolean(upload?.partUrl && upload?.completeUrl);
+  if (!data?.file?.id || (!hasPut && !hasMultipart)) {
     throw new AppError(502, 'UPLOAD_STORAGE_ERROR', 'رد غير متوقع من خدمة رفع الملفات.');
   }
   return {
